@@ -23,6 +23,7 @@ import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 
 import java.time.Instant;
@@ -54,13 +55,15 @@ class WebSocketConfigTest {
     private final AppProperties appProperties = new AppProperties();
 
     @Test
-    @DisplayName("Cấu hình Message Broker v4 chỉ mở /topic")
-    void configureMessageBroker_ConfiguresTopicOnly() {
+    @DisplayName("Cấu hình Message Broker mở /topic, /queue, /app và /user")
+    void configureMessageBroker_ConfiguresTopicQueueAppAndUserPrefixes() {
         WebSocketConfig config = new WebSocketConfig(jwtTokenProvider, userDetailsService, auctionRepository, appProperties);
 
         config.configureMessageBroker(messageBrokerRegistry);
 
-        verify(messageBrokerRegistry).enableSimpleBroker("/topic");
+        verify(messageBrokerRegistry).enableSimpleBroker("/topic", "/queue");
+        verify(messageBrokerRegistry).setApplicationDestinationPrefixes("/app");
+        verify(messageBrokerRegistry).setUserDestinationPrefix("/user");
     }
 
     @Test
@@ -101,11 +104,50 @@ class WebSocketConfigTest {
         assertNotNull(auth);
         assertEquals("test@example.com", auth.getName());
 
-        // Chặn mọi khung SEND (WebSocket chỉ đọc)
         StompHeaderAccessor sendAccessor = StompHeaderAccessor.create(StompCommand.SEND);
         sendAccessor.setDestination("/app/bid");
         Message<byte[]> sendMsg = MessageBuilder.createMessage(new byte[0], sendAccessor.getMessageHeaders());
         assertThrows(MessageDeliveryException.class, () -> interceptor.preSend(sendMsg, messageChannel));
+    }
+
+    @Test
+    @DisplayName("SUBSCRIBE /user/queue/notifications: chỉ cho user đã xác thực, chặn ẩn danh và chặn giả mạo user khác")
+    void channelInterceptor_UserNotificationSubscriptionSecurity() {
+        WebSocketConfig config = new WebSocketConfig(jwtTokenProvider, userDetailsService, auctionRepository, appProperties);
+        ArgumentCaptor<ChannelInterceptor> captor = ArgumentCaptor.forClass(ChannelInterceptor.class);
+        config.configureClientInboundChannel(channelRegistration);
+        verify(channelRegistration).interceptors(captor.capture());
+        ChannelInterceptor interceptor = captor.getValue();
+
+        User normalUser = User.builder().id(2L).email("u@e.com").role(UserRole.USER).status(UserStatus.ACTIVE).build();
+        CustomUserDetails normalDetails = new CustomUserDetails(normalUser);
+        Authentication normalAuth = new UsernamePasswordAuthenticationToken(normalDetails, null, normalDetails.getAuthorities());
+
+        // Authenticated user subscribing to own /user/queue/notifications -> allowed
+        StompHeaderAccessor ownSub = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        ownSub.setDestination("/user/queue/notifications");
+        ownSub.setUser(normalAuth);
+        assertNotNull(interceptor.preSend(MessageBuilder.createMessage(new byte[0], ownSub.getMessageHeaders()), messageChannel));
+
+        // Anonymous subscribing to /user/queue/notifications -> rejected
+        StompHeaderAccessor anonSub = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        anonSub.setDestination("/user/queue/notifications");
+        assertThrows(MessageDeliveryException.class,
+                () -> interceptor.preSend(MessageBuilder.createMessage(new byte[0], anonSub.getMessageHeaders()), messageChannel));
+
+        // Spoofing another user's queue -> rejected
+        StompHeaderAccessor spoofSub = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        spoofSub.setDestination("/user/victim@e.com/queue/notifications");
+        spoofSub.setUser(normalAuth);
+        assertThrows(MessageDeliveryException.class,
+                () -> interceptor.preSend(MessageBuilder.createMessage(new byte[0], spoofSub.getMessageHeaders()), messageChannel));
+
+        // Direct /queue/notifications without /user prefix -> rejected
+        StompHeaderAccessor rawQueueSub = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        rawQueueSub.setDestination("/queue/notifications");
+        rawQueueSub.setUser(normalAuth);
+        assertThrows(MessageDeliveryException.class,
+                () -> interceptor.preSend(MessageBuilder.createMessage(new byte[0], rawQueueSub.getMessageHeaders()), messageChannel));
     }
 
     @Test
@@ -119,15 +161,12 @@ class WebSocketConfigTest {
 
         User normalUser = User.builder().id(2L).email("u@e.com").role(UserRole.USER).status(UserStatus.ACTIVE).build();
         CustomUserDetails normalDetails = new CustomUserDetails(normalUser);
-        Authentication normalAuth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
-                normalDetails, null, normalDetails.getAuthorities());
+        Authentication normalAuth = new UsernamePasswordAuthenticationToken(normalDetails, null, normalDetails.getAuthorities());
 
         User adminUser = User.builder().id(9L).email("a@e.com").role(UserRole.ADMIN).status(UserStatus.ACTIVE).build();
         CustomUserDetails adminDetails = new CustomUserDetails(adminUser);
-        Authentication adminAuth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
-                adminDetails, null, adminDetails.getAuthorities());
+        Authentication adminAuth = new UsernamePasswordAuthenticationToken(adminDetails, null, adminDetails.getAuthorities());
 
-        // Hidden auction -> rejected for normal user
         when(auctionRepository.isPubliclyVisible(55L)).thenReturn(false);
         StompHeaderAccessor hiddenSub = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
         hiddenSub.setDestination("/topic/auctions/55");
@@ -135,7 +174,6 @@ class WebSocketConfigTest {
         Message<byte[]> hiddenMsg = MessageBuilder.createMessage(new byte[0], hiddenSub.getMessageHeaders());
         assertThrows(MessageDeliveryException.class, () -> interceptor.preSend(hiddenMsg, messageChannel));
 
-        // Visible auction -> allowed for normal user
         when(auctionRepository.isPubliclyVisible(77L)).thenReturn(true);
         StompHeaderAccessor okSub = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
         okSub.setDestination("/topic/auctions/77");
@@ -143,7 +181,6 @@ class WebSocketConfigTest {
         Message<byte[]> okMsg = MessageBuilder.createMessage(new byte[0], okSub.getMessageHeaders());
         assertNotNull(interceptor.preSend(okMsg, messageChannel));
 
-        // Hidden auction -> allowed for ADMIN
         StompHeaderAccessor adminSub = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
         adminSub.setDestination("/topic/auctions/55");
         adminSub.setUser(adminAuth);

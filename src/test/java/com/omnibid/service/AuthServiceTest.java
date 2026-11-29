@@ -12,6 +12,7 @@ import com.omnibid.enums.UserStatus;
 import com.omnibid.repository.UserRepository;
 import com.omnibid.security.JwtTokenProvider;
 import com.omnibid.security.LoginAttemptLimiter;
+import com.omnibid.security.RefreshTokenService;
 import com.omnibid.service.impl.AuthServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,6 +45,9 @@ class AuthServiceTest {
 
     @Mock
     private LoginAttemptLimiter loginAttemptLimiter;
+
+    @Mock
+    private RefreshTokenService refreshTokenService;
 
     @InjectMocks
     private AuthServiceImpl authService;
@@ -107,29 +111,48 @@ class AuthServiceTest {
     }
 
     @Test
-    void login_Success() {
+    void login_Success_IssuesAccessAndRefreshTokens() {
         LoginRequest request = LoginRequest.builder()
                 .email("john@example.com")
                 .password("Password1")
                 .build();
-        Instant expiresAt = Instant.parse("2026-11-23T02:00:00Z");
+        Instant expiresAt = Instant.parse("2026-11-22T02:15:00Z");
 
         when(userRepository.findByEmail("john@example.com")).thenReturn(Optional.of(sampleUser));
         when(passwordEncoder.matches("Password1", "encodedPassword")).thenReturn(true);
         when(jwtTokenProvider.issueToken(1L, UserRole.USER, 0))
-                .thenReturn(new JwtTokenProvider.IssuedToken("mockJwtToken", 86400L, expiresAt));
+                .thenReturn(new JwtTokenProvider.IssuedToken("mockJwtToken", 900L, expiresAt));
+        when(refreshTokenService.issueNewFamily(1L)).thenReturn("rawRefreshToken");
 
-        LoginResponse response = authService.login(request, "127.0.0.1");
+        AuthService.AuthSession session = authService.login(request, "127.0.0.1");
+        LoginResponse response = session.response();
 
         assertNotNull(response);
         assertEquals("mockJwtToken", response.accessToken());
         assertEquals("Bearer", response.tokenType());
-        assertEquals(86400L, response.expiresIn());
+        assertEquals(900L, response.expiresIn());
         assertEquals(expiresAt, response.expiresAt());
         assertEquals(UserRole.USER, response.role());
         assertEquals(1L, response.user().id());
+        assertEquals("rawRefreshToken", session.rawRefreshToken());
         verify(loginAttemptLimiter).checkAllowed("john@example.com", "127.0.0.1");
         verify(loginAttemptLimiter).recordSuccess("john@example.com", "127.0.0.1");
+        verify(refreshTokenService).issueNewFamily(1L);
+    }
+
+    @Test
+    void refresh_ValidToken_RotatesAndIssuesNewAccessToken() {
+        Instant expiresAt = Instant.parse("2026-11-22T02:30:00Z");
+        when(refreshTokenService.rotate("oldRawToken"))
+                .thenReturn(new RefreshTokenService.RotationResult(sampleUser, "newRawToken"));
+        when(jwtTokenProvider.issueToken(1L, UserRole.USER, 0))
+                .thenReturn(new JwtTokenProvider.IssuedToken("newAccessToken", 900L, expiresAt));
+
+        AuthService.AuthSession session = authService.refresh("oldRawToken");
+
+        assertEquals("newAccessToken", session.response().accessToken());
+        assertEquals("newRawToken", session.rawRefreshToken());
+        verify(refreshTokenService).rotate("oldRawToken");
     }
 
     @Test
@@ -145,6 +168,7 @@ class AuthServiceTest {
         BusinessException ex = assertThrows(BusinessException.class, () -> authService.login(request, "127.0.0.1"));
         assertEquals(ErrorCode.UNAUTHORIZED, ex.getCode());
         verify(loginAttemptLimiter).recordFailure("john@example.com", "127.0.0.1");
+        verify(refreshTokenService, never()).issueNewFamily(any());
     }
 
     @Test
@@ -181,12 +205,13 @@ class AuthServiceTest {
     }
 
     @Test
-    void logout_IncreasesTokenVersionAtomically() {
+    void logout_IncreasesTokenVersionAndRevokesRefreshTokens() {
         when(userRepository.incrementTokenVersion(1L)).thenReturn(1);
 
         authService.logout(1L);
 
         verify(userRepository).incrementTokenVersion(1L);
+        verify(refreshTokenService).revokeAllForUser(1L);
         verify(userRepository, never()).save(any());
     }
 
@@ -196,5 +221,6 @@ class AuthServiceTest {
 
         BusinessException ex = assertThrows(BusinessException.class, () -> authService.logout(999L));
         assertEquals(ErrorCode.NOT_FOUND, ex.getCode());
+        verify(refreshTokenService, never()).revokeAllForUser(any());
     }
 }

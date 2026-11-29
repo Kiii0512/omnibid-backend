@@ -1,5 +1,7 @@
 package com.omnibid.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
 import com.omnibid.common.PageResponse;
 import com.omnibid.dto.payment.PaymentHistoryResponse;
@@ -17,6 +19,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+@Tag(name = "Payments", description = "Thanh toán mô phỏng có Idempotency-Key")
 @RestController
 @RequestMapping("/api/v1/orders/{orderId}/payments")
 @RequiredArgsConstructor
@@ -26,6 +29,7 @@ public class PaymentController {
     private final PaymentService paymentService;
 
     @PostMapping
+    @Operation(summary = "Thanh toán mô phỏng cho đơn PENDING_PAYMENT", description = "Bắt buộc header Idempotency-Key (UUID). Gửi lặp cùng khóa trả lại kết quả cũ.")
     public ApiResponse<PaymentResultResponse> pay(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long orderId,

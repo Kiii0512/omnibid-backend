@@ -33,7 +33,7 @@ public class SchemaValidationIT {
                 "SELECT COUNT(*) FROM users WHERE email = 'admin@omnibid.local' AND role = 'ADMIN'", Long.class
         );
 
-        assertThat(appliedVersions).containsExactly("1", "2");
+        assertThat(appliedVersions).containsExactly("1", "2", "3");
         assertThat(demoUserCount).isZero();
         assertThat(adminCount).isEqualTo(1L);
     }

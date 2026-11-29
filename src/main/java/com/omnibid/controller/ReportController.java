@@ -1,5 +1,6 @@
 package com.omnibid.controller;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
 import com.omnibid.dto.report.ReportRequest;
 import com.omnibid.dto.report.ReportResponse;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+@Tag(name = "Reports", description = "Gửi báo cáo vi phạm")
 @RestController
 @RequestMapping("/api/v1/reports")
 @RequiredArgsConstructor

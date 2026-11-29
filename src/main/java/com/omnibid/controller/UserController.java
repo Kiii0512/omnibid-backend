@@ -1,5 +1,6 @@
 package com.omnibid.controller;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
 import com.omnibid.common.MessageResponse;
 import com.omnibid.dto.user.AvatarResponse;
@@ -17,6 +18,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+@Tag(name = "Users", description = "Hồ sơ người dùng hiện tại, đổi mật khẩu, ảnh đại diện")
 @RestController
 @RequestMapping("/api/v1/users")
 @RequiredArgsConstructor

@@ -15,12 +15,14 @@ import com.omnibid.event.NotificationRequested;
 import com.omnibid.listener.NotificationPushListener;
 import com.omnibid.repository.NotificationRepository;
 import com.omnibid.repository.UserRepository;
+import com.omnibid.service.impl.NotificationPersistenceService;
 import com.omnibid.service.impl.NotificationServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
@@ -51,17 +53,22 @@ class NotificationServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private NotificationRealtimePublisher realtimePublisher;
+
     private NotificationServiceImpl notificationService;
+    private NotificationPersistenceService persistenceService;
     private NotificationPushListener pushListener;
 
     @BeforeEach
     void setUp() {
         notificationService = new NotificationServiceImpl(notificationRepository, eventPublisher);
-        pushListener = new NotificationPushListener(notificationRepository, userRepository);
+        persistenceService = new NotificationPersistenceService(notificationRepository, userRepository);
+        pushListener = new NotificationPushListener(persistenceService, realtimePublisher);
     }
 
     @Test
-    @DisplayName("notify(...) chỉ phát sự kiện NotificationRequested, không ghi trực tiếp vào DB")
+    @DisplayName("notify(...) chỉ phát sự kiện NotificationRequested, không ghi trực tiếp vào DB hay đẩy WS")
     void notify_PublishesNotificationRequested_WithoutDirectDbWrite() {
         Long userId = 2L;
         NotificationType type = NotificationType.OUTBID;
@@ -70,7 +77,7 @@ class NotificationServiceTest {
 
         notificationService.notify(userId, type, title, content, "AUCTION", 100L);
 
-        verifyNoInteractions(notificationRepository);
+        verifyNoInteractions(notificationRepository, realtimePublisher);
         ArgumentCaptor<NotificationRequested> captor = ArgumentCaptor.forClass(NotificationRequested.class);
         verify(eventPublisher).publishEvent(captor.capture());
 
@@ -84,10 +91,10 @@ class NotificationServiceTest {
     }
 
     @Test
-    @DisplayName("NotificationPushListener lưu thông báo cho USER sau COMMIT và bỏ qua ADMIN")
-    void pushListener_SavesForUser_SkipsAdmin() {
-        User normalUser = User.builder().id(2L).role(UserRole.USER).status(UserStatus.ACTIVE).build();
-        User adminUser = User.builder().id(1L).role(UserRole.ADMIN).status(UserStatus.ACTIVE).build();
+    @DisplayName("NotificationPushListener lưu DB trước rồi mới đẩy realtime cho USER; bỏ qua ADMIN")
+    void pushListener_SavesFirstThenPushesRealtimeForUser_SkipsAdmin() {
+        User normalUser = User.builder().id(2L).email("user2@example.com").role(UserRole.USER).status(UserStatus.ACTIVE).build();
+        User adminUser = User.builder().id(1L).email("admin@omnibid.local").role(UserRole.ADMIN).status(UserStatus.ACTIVE).build();
 
         when(userRepository.findById(2L)).thenReturn(Optional.of(normalUser));
         when(userRepository.findById(1L)).thenReturn(Optional.of(adminUser));
@@ -100,24 +107,32 @@ class NotificationServiceTest {
         pushListener.onNotificationRequested(new NotificationRequested(
                 2L, NotificationType.OUTBID, "Tiêu đề", "Nội dung", "AUCTION", 10L
         ));
-        verify(notificationRepository, times(1)).save(any(Notification.class));
+
+        InOrder order = inOrder(notificationRepository, realtimePublisher);
+        order.verify(notificationRepository, times(1)).save(any(Notification.class));
+        ArgumentCaptor<NotificationResponse> payloadCaptor = ArgumentCaptor.forClass(NotificationResponse.class);
+        order.verify(realtimePublisher, times(1)).publishToUser(eq("user2@example.com"), payloadCaptor.capture());
+        assertEquals(55L, payloadCaptor.getValue().getId());
+        assertEquals(NotificationType.OUTBID, payloadCaptor.getValue().getType());
 
         pushListener.onNotificationRequested(new NotificationRequested(
                 1L, NotificationType.REPORT_RESOLVED, "Tiêu đề", "Nội dung", "REPORT", 10L
         ));
         verify(notificationRepository, times(1)).save(any(Notification.class));
+        verify(realtimePublisher, times(1)).publishToUser(anyString(), any());
     }
 
     @Test
-    @DisplayName("NotificationPushListener bắt ngoại lệ DB sau COMMIT mà không ném ra")
-    void pushListener_DbError_DoesNotThrow() {
-        User normalUser = User.builder().id(2L).role(UserRole.USER).status(UserStatus.ACTIVE).build();
+    @DisplayName("NotificationPushListener bắt ngoại lệ DB sau COMMIT và không đẩy WebSocket")
+    void pushListener_DbError_DoesNotThrowOrPushRealtime() {
+        User normalUser = User.builder().id(2L).email("user2@example.com").role(UserRole.USER).status(UserStatus.ACTIVE).build();
         when(userRepository.findById(2L)).thenReturn(Optional.of(normalUser));
         when(notificationRepository.save(any(Notification.class))).thenThrow(new RuntimeException("DB error"));
 
         assertDoesNotThrow(() -> pushListener.onNotificationRequested(
                 new NotificationRequested(2L, NotificationType.ORDER_UPDATE, "Tiêu đề", "Nội dung", "ORDER", 9L)
         ));
+        verifyNoInteractions(realtimePublisher);
     }
 
     @Test

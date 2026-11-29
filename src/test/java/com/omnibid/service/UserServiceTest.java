@@ -11,6 +11,7 @@ import com.omnibid.entity.User;
 import com.omnibid.enums.UserRole;
 import com.omnibid.enums.UserStatus;
 import com.omnibid.repository.UserRepository;
+import com.omnibid.security.RefreshTokenService;
 import com.omnibid.service.impl.UserServiceImpl;
 import com.omnibid.test.DirectTransactionTemplate;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +41,8 @@ class UserServiceTest {
     private ImageStorageService imageStorageService;
     @Mock
     private AfterCommitExecutor afterCommitExecutor;
+    @Mock
+    private RefreshTokenService refreshTokenService;
 
     private UserServiceImpl userService;
     private User sampleUser;
@@ -52,7 +55,8 @@ class UserServiceTest {
                 imageValidator,
                 imageStorageService,
                 afterCommitExecutor,
-                new DirectTransactionTemplate()
+                new DirectTransactionTemplate(),
+                refreshTokenService
         );
         sampleUser = User.builder()
                 .id(1L)

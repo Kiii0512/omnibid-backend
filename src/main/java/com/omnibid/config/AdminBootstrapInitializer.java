@@ -2,6 +2,7 @@ package com.omnibid.config;
 
 import com.omnibid.entity.User;
 import com.omnibid.enums.UserRole;
+import com.omnibid.enums.UserStatus;
 import com.omnibid.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -13,16 +14,24 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.util.Locale;
+
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class AdminBootstrapInitializer implements ApplicationRunner {
 
     static final String DEFAULT_ADMIN_EMAIL = "admin@omnibid.local";
-    private static final String SEEDED_DEFAULT_PASSWORD = "Admin@123456";
+    static final String PLACEHOLDER_PASSWORD = "CHANGE_ME_TO_A_STRONG_PASSWORD";
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+
+    @Value("${app.security.admin.email:" + DEFAULT_ADMIN_EMAIL + "}")
+    private String adminEmail = DEFAULT_ADMIN_EMAIL;
+
+    @Value("${app.security.admin.full-name:Quản trị viên}")
+    private String adminFullName = "Quản trị viên";
 
     @Value("${app.security.admin.initial-password:}")
     private String initialAdminPassword;
@@ -30,31 +39,33 @@ public class AdminBootstrapInitializer implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        userRepository.findByEmail(DEFAULT_ADMIN_EMAIL).ifPresent(this::handleSeededAdmin);
-    }
+        String normalizedEmail = StringUtils.hasText(adminEmail)
+                ? adminEmail.trim().toLowerCase(Locale.ROOT)
+                : DEFAULT_ADMIN_EMAIL;
 
-    private void handleSeededAdmin(User admin) {
-        if (admin.getRole() != UserRole.ADMIN) {
-            return;
-        }
-        boolean usingSeededPassword = passwordEncoder.matches(SEEDED_DEFAULT_PASSWORD, admin.getPasswordHash());
-        if (!usingSeededPassword) {
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            log.debug("Initial ADMIN account '{}' already exists; skipping bootstrap.", normalizedEmail);
             return;
         }
 
-        if (StringUtils.hasText(initialAdminPassword)) {
-            if (SEEDED_DEFAULT_PASSWORD.equals(initialAdminPassword)) {
-                log.warn("SECURITY WARNING: app.security.admin.initial-password is set to the public default password. Change it immediately.");
-                return;
-            }
-            admin.setPasswordHash(passwordEncoder.encode(initialAdminPassword));
-            admin.increaseTokenVersion();
-            userRepository.save(admin);
-            log.info("Rotated seeded admin password from ADMIN_INITIAL_PASSWORD and invalidated previous sessions.");
-            return;
+        if (!StringUtils.hasText(initialAdminPassword)
+                || PLACEHOLDER_PASSWORD.equals(initialAdminPassword.trim())) {
+            throw new IllegalStateException(
+                    "ADMIN_INITIAL_PASSWORD must be configured (and must not use the placeholder value) "
+                            + "to bootstrap the initial ADMIN account '" + normalizedEmail + "'."
+            );
         }
 
-        log.warn("SECURITY WARNING: Default admin account '{}' is still using the seeded password. Set ADMIN_INITIAL_PASSWORD or change it via PATCH /api/v1/users/me/password immediately.",
-                DEFAULT_ADMIN_EMAIL);
+        User admin = User.builder()
+                .fullName(StringUtils.hasText(adminFullName) ? adminFullName.trim() : "Quản trị viên")
+                .email(normalizedEmail)
+                .passwordHash(passwordEncoder.encode(initialAdminPassword))
+                .role(UserRole.ADMIN)
+                .status(UserStatus.ACTIVE)
+                .tokenVersion(0)
+                .build();
+
+        userRepository.save(admin);
+        log.info("Bootstrapped initial ADMIN account '{}' from ADMIN_INITIAL_PASSWORD.", normalizedEmail);
     }
 }

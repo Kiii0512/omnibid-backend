@@ -1,5 +1,7 @@
 package com.omnibid.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
 import com.omnibid.common.PageResponse;
 import com.omnibid.dto.auction.AuctionCreateRequest;
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.*;
 import java.math.BigDecimal;
 import java.time.Instant;
 
+@Tag(name = "Auctions", description = "Tìm kiếm, tạo, sửa, hủy phiên đấu giá")
 @RestController
 @RequestMapping("/api/v1/auctions")
 @RequiredArgsConstructor
@@ -35,6 +38,7 @@ public class AuctionController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasRole('USER')")
+    @Operation(summary = "Tạo phiên đấu giá SCHEDULED cho sản phẩm AVAILABLE", description = "startTime phải ở tương lai; thời lượng theo cấu hình app.auction.*.")
     public ApiResponse<AuctionDetailResponse> createAuction(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @Valid @RequestBody AuctionCreateRequest request

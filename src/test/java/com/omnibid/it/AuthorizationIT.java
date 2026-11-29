@@ -27,8 +27,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.time.Duration;
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+
+import org.springframework.http.HttpHeaders;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -134,6 +137,99 @@ public class AuthorizationIT extends BaseIT {
                 "password", Seed.DEFAULT_PASSWORD
         ));
         assertThat(ok.getStatusCode().value()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("INT-AUT-01d Refresh token HttpOnly cookie: login -> rotate -> reuse detection -> expired -> logout -> CSRF")
+    void testRefreshTokenCookieRotationReuseLogoutAndCsrf() {
+        // 1. Login sets HttpOnly cookie and does NOT expose refreshToken in body
+        ResponseEntity<String> loginRes = api.anonymous().post("/auth/login", Map.of(
+                "email", buyer.getEmail(),
+                "password", Seed.DEFAULT_PASSWORD
+        ));
+        assertThat(loginRes.getStatusCode().value()).isEqualTo(200);
+        assertThat(loginRes.getBody()).doesNotContain("refreshToken");
+
+        String setCookie1 = loginRes.getHeaders().getFirst(HttpHeaders.SET_COOKIE);
+        assertThat(setCookie1).isNotNull();
+        assertThat(setCookie1).contains("omnibid_refresh_token=");
+        assertThat(setCookie1).contains("HttpOnly");
+        assertThat(setCookie1).contains("Path=/api/v1/auth");
+        assertThat(setCookie1).contains("SameSite=Lax");
+        String cookiePair1 = setCookie1.split(";", 2)[0];
+
+        // 2. Cross-origin CSRF attempts on /auth/refresh -> 403 (blocked by CorsFilter on Origin and validateOrigin on Referer)
+        ResponseEntity<String> csrfOriginRes = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair1,
+                HttpHeaders.ORIGIN, "https://evil.example"
+        ));
+        assertThat(csrfOriginRes.getStatusCode().value()).isEqualTo(403);
+
+        ResponseEntity<String> csrfRefererRes = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair1,
+                HttpHeaders.REFERER, "https://evil.example/steal"
+        ));
+        assertThat(csrfRefererRes.getStatusCode().value()).isEqualTo(403);
+        assertThat(csrfRefererRes.getBody()).contains("FORBIDDEN");
+
+        // 3. Valid refresh rotates cookie and returns new accessToken
+        ResponseEntity<String> refreshRes = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair1,
+                HttpHeaders.ORIGIN, "http://localhost:3000"
+        ));
+        assertThat(refreshRes.getStatusCode().value()).isEqualTo(200);
+        assertThat(refreshRes.getBody()).doesNotContain("refreshToken");
+        String newAccessToken = jsonMapper.readTree(refreshRes.getBody()).path("data").path("accessToken").asText();
+        assertThat(newAccessToken).isNotBlank();
+        assertThat(api.asToken(newAccessToken).get("/users/me").getStatusCode().value()).isEqualTo(200);
+
+        String setCookie2 = refreshRes.getHeaders().getFirst(HttpHeaders.SET_COOKIE);
+        assertThat(setCookie2).isNotNull().contains("HttpOnly");
+        String cookiePair2 = setCookie2.split(";", 2)[0];
+        assertThat(cookiePair2).isNotEqualTo(cookiePair1);
+
+        // 4. Reusing old cookiePair1 -> 401 AND revokes entire family (so cookiePair2 also fails!)
+        ResponseEntity<String> reuseRes = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair1
+        ));
+        assertThat(reuseRes.getStatusCode().value()).isEqualTo(401);
+
+        ResponseEntity<String> familyRevokedRes = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair2
+        ));
+        assertThat(familyRevokedRes.getStatusCode().value()).isEqualTo(401);
+
+        // 5. Login again, then logout revokes refresh token and clears cookie
+        ResponseEntity<String> loginRes2 = api.anonymous().post("/auth/login", Map.of(
+                "email", buyer.getEmail(),
+                "password", Seed.DEFAULT_PASSWORD
+        ));
+        String accessToken2 = jsonMapper.readTree(loginRes2.getBody()).path("data").path("accessToken").asText();
+        String cookiePair3 = loginRes2.getHeaders().getFirst(HttpHeaders.SET_COOKIE).split(";", 2)[0];
+
+        ResponseEntity<String> logoutRes = api.asToken(accessToken2).post("/auth/logout", null);
+        assertThat(logoutRes.getStatusCode().value()).isEqualTo(200);
+        List<String> logoutCookies = logoutRes.getHeaders().get(HttpHeaders.SET_COOKIE);
+        assertThat(logoutCookies).isNotNull();
+        assertThat(logoutCookies.get(0)).contains("Max-Age=0");
+
+        ResponseEntity<String> afterLogoutRefresh = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair3
+        ));
+        assertThat(afterLogoutRefresh.getStatusCode().value()).isEqualTo(401);
+
+        // 6. Expired refresh token -> 401
+        ResponseEntity<String> loginRes3 = api.anonymous().post("/auth/login", Map.of(
+                "email", buyer.getEmail(),
+                "password", Seed.DEFAULT_PASSWORD
+        ));
+        String cookiePair4 = loginRes3.getHeaders().getFirst(HttpHeaders.SET_COOKIE).split(";", 2)[0];
+        mutableClock.advance(Duration.ofDays(8));
+
+        ResponseEntity<String> expiredRefresh = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair4
+        ));
+        assertThat(expiredRefresh.getStatusCode().value()).isEqualTo(401);
     }
 
     @Test

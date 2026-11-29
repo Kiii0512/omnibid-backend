@@ -1,5 +1,6 @@
 package com.omnibid.controller;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
 import com.omnibid.common.PageResponse;
 import com.omnibid.dto.product.ProductCreateRequest;
@@ -24,6 +25,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
+@Tag(name = "Products", description = "Sản phẩm của người bán và ảnh sản phẩm (Cloudinary)")
 @RestController
 @RequestMapping("/api/v1/products")
 @RequiredArgsConstructor

@@ -1,5 +1,6 @@
 package com.omnibid.controller.admin;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
 import com.omnibid.common.PageResponse;
 import com.omnibid.dto.admin.AdminCancelOrderRequest;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
 
+@Tag(name = "Admin - Orders", description = "Quản trị: danh sách, chi tiết, hủy đơn")
 @RestController
 @RequestMapping("/api/v1/admin/orders")
 @RequiredArgsConstructor

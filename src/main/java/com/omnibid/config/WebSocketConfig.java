@@ -41,7 +41,8 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
-    private static final Pattern ALLOWED_SUBSCRIBE_PATTERN = Pattern.compile("^/topic/auctions/(\\d+)$");
+    private static final Pattern ALLOWED_AUCTION_TOPIC_PATTERN = Pattern.compile("^/topic/auctions/(\\d+)$");
+    private static final String USER_NOTIFICATIONS_SUBSCRIBE_DESTINATION = "/user/queue/notifications";
 
     private final JwtTokenProvider jwtTokenProvider;
     private final UserDetailsServiceImpl userDetailsService;
@@ -50,7 +51,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry config) {
-        config.enableSimpleBroker("/topic");
+        config.enableSimpleBroker("/topic", "/queue");
+        config.setApplicationDestinationPrefixes("/app");
+        config.setUserDestinationPrefix("/user");
     }
 
     @Override
@@ -118,7 +121,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         if (destination == null) {
             throw new MessageDeliveryException(message, "Subscription destination not allowed: null");
         }
-        Matcher matcher = ALLOWED_SUBSCRIBE_PATTERN.matcher(destination);
+
+        if (USER_NOTIFICATIONS_SUBSCRIBE_DESTINATION.equals(destination)) {
+            if (accessor.getUser() == null) {
+                throw new MessageDeliveryException(message, "Authentication is required to subscribe to user notifications");
+            }
+            return;
+        }
+
+        Matcher matcher = ALLOWED_AUCTION_TOPIC_PATTERN.matcher(destination);
         if (!matcher.matches()) {
             throw new MessageDeliveryException(message, "Subscription destination not allowed: " + destination);
         }
