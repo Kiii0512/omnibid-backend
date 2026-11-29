@@ -65,6 +65,7 @@ public abstract class BaseIT {
         loginAttemptLimiter.clear();
 
         jdbcTemplate.execute("SET FOREIGN_KEY_CHECKS = 0");
+        jdbcTemplate.execute("TRUNCATE TABLE refresh_tokens");
         jdbcTemplate.execute("TRUNCATE TABLE notifications");
         jdbcTemplate.execute("TRUNCATE TABLE payments");
         jdbcTemplate.execute("TRUNCATE TABLE reports");

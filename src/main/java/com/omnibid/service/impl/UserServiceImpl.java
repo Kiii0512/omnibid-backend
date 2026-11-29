@@ -11,6 +11,7 @@ import com.omnibid.dto.user.UpdateProfileRequest;
 import com.omnibid.dto.user.UserProfileResponse;
 import com.omnibid.entity.User;
 import com.omnibid.repository.UserRepository;
+import com.omnibid.security.RefreshTokenService;
 import com.omnibid.service.ImageStorageService;
 import com.omnibid.service.UserService;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +36,7 @@ public class UserServiceImpl implements UserService {
     private final ImageStorageService imageStorageService;
     private final AfterCommitExecutor afterCommitExecutor;
     private final TransactionTemplate transactionTemplate;
+    private final RefreshTokenService refreshTokenService;
 
     @Value("${cloudinary.folder:omnibid}")
     private String cloudinaryFolder = "omnibid";
@@ -129,6 +131,7 @@ public class UserServiceImpl implements UserService {
         }
 
         userRepository.updatePasswordAndIncrementTokenVersion(userId, passwordEncoder.encode(request.newPassword()));
+        refreshTokenService.revokeAllForUser(userId);
     }
 
     private String normalizeBaseFolder() {

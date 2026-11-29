@@ -1,5 +1,7 @@
 package com.omnibid.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
 import com.omnibid.common.PageResponse;
 import com.omnibid.dto.bid.BidHistoryItem;
@@ -19,6 +21,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+@Tag(name = "Bids", description = "Đặt giá và lịch sử đặt giá")
 @RestController
 @RequiredArgsConstructor
 public class BidController {
@@ -28,6 +31,7 @@ public class BidController {
     @PostMapping("/api/v1/auctions/{id}/bids")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasRole('USER')")
+    @Operation(summary = "Đặt giá cho phiên đang ACTIVE", description = "Khóa phiên (PESSIMISTIC_WRITE), kiểm tra bước giá, phát OUTBID cho người dẫn đầu cũ và sự kiện BID_PLACED trên /topic/auctions/{id} sau COMMIT.")
     public ApiResponse<PlaceBidResponse> placeBid(
             @PathVariable Long id,
             @AuthenticationPrincipal CustomUserDetails userDetails,
@@ -39,6 +43,7 @@ public class BidController {
     }
 
     @GetMapping("/api/v1/auctions/{id}/bids")
+    @Operation(summary = "Lịch sử đặt giá (ẩn danh) của một phiên", description = "Công khai. Tên người đặt được che dạng N***n.")
     public ApiResponse<PageResponse<BidHistoryItem>> getBidsByAuction(
             @PathVariable Long id,
             @AuthenticationPrincipal CustomUserDetails userDetails,

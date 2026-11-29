@@ -1,5 +1,6 @@
 package com.omnibid.controller.admin;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
 import com.omnibid.common.PageResponse;
 import com.omnibid.dto.admin.AdminAuctionDetailResponse;
@@ -18,6 +19,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+@Tag(name = "Admin - Auctions", description = "Quản trị: danh sách, chi tiết, hủy phiên")
 @RestController
 @RequestMapping("/api/v1/admin/auctions")
 @RequiredArgsConstructor

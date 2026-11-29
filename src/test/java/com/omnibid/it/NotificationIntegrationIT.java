@@ -204,4 +204,107 @@ public class NotificationIntegrationIT extends BaseIT {
 
         session.disconnect();
     }
+
+    @Test
+    @DisplayName("INT-NTF-04 Realtime /user/queue/notifications: đúng người nhận nhận realtime sau COMMIT, user khác không nhận")
+    void testRealtimeUserNotificationsIsolation() throws Exception {
+        WebSocketStompClient stompClient = new WebSocketStompClient(new StandardWebSocketClient());
+        stompClient.setMessageConverter(new MessageConverter() {
+            @Override
+            public Object fromMessage(Message<?> message, Class<?> targetClass) {
+                Object payload = message.getPayload();
+                if (payload instanceof byte[] bytes) {
+                    return new String(bytes, StandardCharsets.UTF_8);
+                }
+                return String.valueOf(payload);
+            }
+
+            @Override
+            public Message<?> toMessage(Object payload, MessageHeaders headers) {
+                return null;
+            }
+        });
+
+        String wsUrl = "ws://localhost:" + port + "/ws";
+        WebSocketHttpHeaders handshakeHeaders = new WebSocketHttpHeaders();
+        handshakeHeaders.setOrigin("http://localhost:3000");
+
+        StompHeaders buyerHeaders = new StompHeaders();
+        buyerHeaders.add("Authorization", "Bearer " + jwtTokenProvider.generateToken(buyer.getId(), buyer.getRole(), buyer.getTokenVersion()));
+        StompSession buyerSession = stompClient.connectAsync(wsUrl, handshakeHeaders, buyerHeaders, new StompSessionHandlerAdapter() {})
+                .get(5, TimeUnit.SECONDS);
+
+        StompHeaders otherHeaders = new StompHeaders();
+        otherHeaders.add("Authorization", "Bearer " + jwtTokenProvider.generateToken(other.getId(), other.getRole(), other.getTokenVersion()));
+        StompSession otherSession = stompClient.connectAsync(wsUrl, handshakeHeaders, otherHeaders, new StompSessionHandlerAdapter() {})
+                .get(5, TimeUnit.SECONDS);
+
+        CompletableFuture<JsonNode> buyerNotifFuture = new CompletableFuture<>();
+        CompletableFuture<JsonNode> otherNotifFuture = new CompletableFuture<>();
+
+        buyerSession.subscribe("/user/queue/notifications", new StompFrameHandler() {
+            @Override
+            public Type getPayloadType(StompHeaders headers) {
+                return String.class;
+            }
+
+            @Override
+            public void handleFrame(StompHeaders headers, Object payload) {
+                try {
+                    buyerNotifFuture.complete(jsonMapper.readTree((String) payload));
+                } catch (Exception e) {
+                    buyerNotifFuture.completeExceptionally(e);
+                }
+            }
+        });
+
+        otherSession.subscribe("/user/queue/notifications", new StompFrameHandler() {
+            @Override
+            public Type getPayloadType(StompHeaders headers) {
+                return String.class;
+            }
+
+            @Override
+            public void handleFrame(StompHeaders headers, Object payload) {
+                try {
+                    otherNotifFuture.complete(jsonMapper.readTree((String) payload));
+                } catch (Exception e) {
+                    otherNotifFuture.completeExceptionally(e);
+                }
+            }
+        });
+
+        Thread.sleep(300);
+
+        // Buyer bids first, then bidderB outbids buyer -> buyer receives OUTBID realtime notification
+        Instant now = mutableClock.instant();
+        Auction auction = seed.createAuction(seller, seed.createProduct(seller, category, "Realtime Watch", ProductStatus.IN_AUCTION),
+                new BigDecimal("100000"), new BigDecimal("10000"),
+                now.minus(5, ChronoUnit.MINUTES), now.plus(30, ChronoUnit.MINUTES),
+                AuctionStatus.ACTIVE);
+
+        assertThat(api.as(buyer).post("/auctions/" + auction.getId() + "/bids", Map.of("amount", 110000)).getStatusCode().value()).isEqualTo(201);
+        assertThat(api.as(bidderB).post("/auctions/" + auction.getId() + "/bids", Map.of("amount", 120000)).getStatusCode().value()).isEqualTo(201);
+
+        JsonNode buyerNotif = buyerNotifFuture.get(5, TimeUnit.SECONDS);
+        assertThat(buyerNotif.path("id").asLong()).isPositive();
+        assertThat(buyerNotif.path("type").asText()).isEqualTo("OUTBID");
+        assertThat(buyerNotif.path("refType").asText()).isEqualTo("AUCTION");
+        assertThat(buyerNotif.path("refId").asLong()).isEqualTo(auction.getId());
+        assertThat(buyerNotif.path("isRead").asBoolean()).isFalse();
+
+        // Other user must NOT receive buyer's notification
+        Thread.sleep(300);
+        assertThat(otherNotifFuture.isDone()).isFalse();
+
+        // Exactly 1 notification persisted in DB for buyer (no duplicates)
+        Long count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND type = 'OUTBID'",
+                Long.class, buyer.getId()
+        );
+        assertThat(count).isEqualTo(1L);
+
+        buyerSession.disconnect();
+        otherSession.disconnect();
+    }
 }

@@ -17,6 +17,7 @@ import com.omnibid.entity.*;
 import com.omnibid.enums.*;
 import com.omnibid.repository.*;
 import com.omnibid.security.CurrentUser;
+import com.omnibid.security.RefreshTokenService;
 import com.omnibid.service.AdminService;
 import com.omnibid.service.NotificationService;
 import com.omnibid.service.WebSocketPublisher;
@@ -58,6 +59,7 @@ public class AdminServiceImpl implements AdminService {
     private final CategoryRepository categoryRepository;
     private final NotificationService notificationService;
     private final WebSocketPublisher webSocketPublisher;
+    private final RefreshTokenService refreshTokenService;
     private final Clock clock;
 
     // -------------------------------------------------------------------------
@@ -99,6 +101,7 @@ public class AdminServiceImpl implements AdminService {
 
         // Single UPDATE without pessimistic lock on users (BUSINESS_RULES §5.9)
         userRepository.updateStatus(userId, UserStatus.BANNED);
+        refreshTokenService.revokeAllForUser(userId);
 
         Instant now = Instant.now(clock);
         String auctionCancelReason = "Tài khoản người bán bị khóa";

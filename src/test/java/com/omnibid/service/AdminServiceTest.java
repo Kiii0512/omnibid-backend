@@ -8,6 +8,7 @@ import com.omnibid.entity.*;
 import com.omnibid.enums.*;
 import com.omnibid.repository.*;
 import com.omnibid.security.CurrentUser;
+import com.omnibid.security.RefreshTokenService;
 import com.omnibid.service.impl.AdminServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -74,6 +75,8 @@ class AdminServiceTest {
     private NotificationService notificationService;
     @Mock
     private WebSocketPublisher webSocketPublisher;
+    @Mock
+    private RefreshTokenService refreshTokenService;
 
     private AdminServiceImpl adminService;
 
@@ -94,6 +97,7 @@ class AdminServiceTest {
                 categoryRepository,
                 notificationService,
                 webSocketPublisher,
+                refreshTokenService,
                 clock
         );
 

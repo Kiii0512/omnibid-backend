@@ -61,6 +61,8 @@ public class AppProperties {
     @Setter
     public static class Security {
         private Login login = new Login();
+        private RefreshToken refreshToken = new RefreshToken();
+        private Cookie cookie = new Cookie();
 
         @Getter
         @Setter
@@ -76,6 +78,22 @@ public class AppProperties {
             private int maxEntries = 50_000;
 
             private String trustedProxies = "";
+        }
+
+        @Getter
+        @Setter
+        public static class RefreshToken {
+            @DurationUnit(ChronoUnit.DAYS)
+            private Duration expirationDays = Duration.ofDays(7);
+        }
+
+        @Getter
+        @Setter
+        public static class Cookie {
+            private String name = "omnibid_refresh_token";
+            private boolean secure = false;
+            private String sameSite = "Lax";
+            private String path = "/api/v1/auth";
         }
     }
 

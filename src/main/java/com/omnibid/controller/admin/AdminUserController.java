@@ -1,5 +1,6 @@
 package com.omnibid.controller.admin;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
 import com.omnibid.common.PageResponse;
 import com.omnibid.dto.admin.AdminBanUserResponse;
@@ -20,6 +21,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+@Tag(name = "Admin - Users", description = "Quản trị: danh sách, khóa, mở khóa người dùng")
 @RestController
 @RequestMapping("/api/v1/admin/users")
 @RequiredArgsConstructor

@@ -1,5 +1,7 @@
 package com.omnibid.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
 import com.omnibid.common.PageResponse;
 import com.omnibid.dto.order.OrderConfirmReceiptResponse;
@@ -21,6 +23,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+@Tag(name = "Orders", description = "Đơn hàng sau phiên: địa chỉ giao hàng, gửi hàng, xác nhận nhận hàng")
 @RestController
 @RequestMapping("/api/v1/orders")
 @RequiredArgsConstructor
@@ -60,6 +63,7 @@ public class OrderController {
     }
 
     @PostMapping("/{id}/ship")
+    @Operation(summary = "Người bán xác nhận gửi hàng", description = "Chỉ khi đơn PAID; trackingCode tùy chọn.")
     public ApiResponse<ShipOrderResponse> shipOrder(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long id,
@@ -70,6 +74,7 @@ public class OrderController {
     }
 
     @PostMapping("/{id}/confirm-receipt")
+    @Operation(summary = "Người mua xác nhận đã nhận hàng", description = "Chỉ khi đơn SHIPPING; hoàn tất đơn và chuyển sản phẩm sang SOLD.")
     public ApiResponse<OrderConfirmReceiptResponse> confirmReceipt(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long id

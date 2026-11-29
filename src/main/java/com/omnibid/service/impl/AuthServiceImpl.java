@@ -13,6 +13,7 @@ import com.omnibid.enums.UserStatus;
 import com.omnibid.repository.UserRepository;
 import com.omnibid.security.JwtTokenProvider;
 import com.omnibid.security.LoginAttemptLimiter;
+import com.omnibid.security.RefreshTokenService;
 import com.omnibid.service.AuthService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -34,6 +35,7 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final LoginAttemptLimiter loginAttemptLimiter;
+    private final RefreshTokenService refreshTokenService;
 
     @Override
     @Transactional
@@ -78,8 +80,8 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public LoginResponse login(LoginRequest request, String clientIp) {
+    @Transactional
+    public AuthSession login(LoginRequest request, String clientIp) {
         String normalizedEmail = request.getEmail().trim().toLowerCase(Locale.ROOT);
 
         loginAttemptLimiter.checkAllowed(normalizedEmail, clientIp);
@@ -98,6 +100,30 @@ public class AuthServiceImpl implements AuthService {
 
         loginAttemptLimiter.recordSuccess(normalizedEmail, clientIp);
 
+        LoginResponse response = buildLoginResponse(user);
+        String rawRefreshToken = refreshTokenService.issueNewFamily(user.getId());
+        return new AuthSession(response, rawRefreshToken);
+    }
+
+    @Override
+    @Transactional(noRollbackFor = BusinessException.class)
+    public AuthSession refresh(String rawRefreshToken) {
+        RefreshTokenService.RotationResult rotated = refreshTokenService.rotate(rawRefreshToken);
+        LoginResponse response = buildLoginResponse(rotated.user());
+        return new AuthSession(response, rotated.newRawRefreshToken());
+    }
+
+    @Override
+    @Transactional
+    public void logout(Long userId) {
+        int updated = userRepository.incrementTokenVersion(userId);
+        if (updated == 0) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy người dùng");
+        }
+        refreshTokenService.revokeAllForUser(userId);
+    }
+
+    private LoginResponse buildLoginResponse(User user) {
         JwtTokenProvider.IssuedToken issuedToken = jwtTokenProvider.issueToken(
                 user.getId(),
                 user.getRole(),
@@ -121,14 +147,5 @@ public class AuthServiceImpl implements AuthService {
                 user.getRole(),
                 summary
         );
-    }
-
-    @Override
-    @Transactional
-    public void logout(Long userId) {
-        int updated = userRepository.incrementTokenVersion(userId);
-        if (updated == 0) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy người dùng");
-        }
     }
 }

@@ -1,136 +1,137 @@
-# OmniBid — Online Auction System (Backend v4)
+# OmniBid — Online Auction System (Backend)
 
-Hệ thống Backend cho nền tảng đấu giá trực tuyến **OmniBid**, xây dựng theo kiến trúc phân tầng nguyên khối (**Monolith Layered Architecture**) trên **Spring Boot 4.0.9**, **Java 17**, **MySQL 8.0+**, **Flyway**, **Cloudinary** và **WebSocket STOMP**.
-
----
-
-## 1. Kiến trúc & Nguyên tắc cốt lõi (v4)
-
-- **Monolith 3 tầng:** `Controller → Service → Repository/Entity`. Controller chỉ gọi Service và không bao giờ trả Entity trực tiếp.
-- **10 bảng dữ liệu quản lý bởi Flyway (`src/main/resources/db/migration/`):**
-  1. `users` (có `token_version` vô hiệu hóa JWT khi đăng xuất/đổi mật khẩu, `avatar_public_id`)
-  2. `categories` (`icon` cho Lucide icons)
-  3. `products` (`item_condition`, trạng thái `AVAILABLE | IN_AUCTION | RESERVED | SOLD | HIDDEN`)
-  4. `product_images` (1–5 ảnh/sản phẩm lưu trên **Cloudinary**, `public_id` NOT NULL)
-  5. `auctions` (cột sinh `active_product_id` + UNIQUE đảm bảo BR-15: tối đa 1 phiên `SCHEDULED`/`ACTIVE` mỗi sản phẩm)
-  6. `bids` (bất biến, không có cột trạng thái — lịch sử đặt giá giữ nguyên kể cả khi người đặt bị khóa)
-  7. `orders` (tích hợp giao hàng đơn bước: `tracking_code`, `shipped_at`, `payment_deadline` +48h, `confirm_deadline` +7d)
-  8. `payments` (thanh toán mô phỏng đồng bộ, `Idempotency-Key` UUID, chỉ `SUCCESS`/`FAILED`, cột sinh `success_order_id` + UNIQUE đảm bảo tối đa 1 `SUCCESS`/đơn)
-  9. `notifications` (5 loại: `OUTBID`, `AUCTION_RESULT`, `AUCTION_CANCELLED`, `ORDER_UPDATE`, `REPORT_RESOLVED`; chỉ ghi sau `COMMIT`)
-  10. `reports` (báo cáo sản phẩm/người dùng/đơn hàng, xử lý bằng `RESOLVED`/`REJECTED` kèm `note`, tách biệt với hành động quản trị)
-- **Thời gian & Tiền tệ:**
-  - Lưu trữ nội bộ và DB hoàn toàn theo **UTC** (`Instant`, `TimeZone.setDefault(UTC)`, `hibernate.jdbc.time_zone=UTC`).
-  - JSON response trả thời gian kèm múi giờ **`+07:00`** (`Asia/Ho_Chi_Minh`); nhận đầu vào cả `Z` và `+07:00`.
-  - Tiền tệ dùng `DECIMAL(15,0)` / `BigDecimal` scale 0 (số nguyên VND, không `.00`).
-- **Định dạng phản hồi chuẩn hóa (`ApiResponse<T>`):**
-  - Thành công: `{ "success": true, "data": ... }`
-  - Lỗi: `{ "success": false, "error": { "code": "...", "message": "...", "details": ... } }` (24 mã lỗi chuẩn hóa trong `ErrorCode`).
-- **Đồng thời & An toàn dữ liệu:**
-  - Khóa dòng bi quan (`PESSIMISTIC_WRITE`, timeout 5s) theo thứ tự cố định **`auctions → orders → products`** (cùng bảng theo `id` tăng dần). Không khóa bảng `users`.
-  - Thông báo và sự kiện WebSocket (`/ws`, topic `/topic/auctions/{id}`, chỉ đọc) chỉ phát **sau `COMMIT`** (`AFTER_COMMIT`).
-  - Ảnh tải lên kiểm tra bằng **magic bytes** (JPEG/PNG/WEBP, ≤ 5 MB), upload Cloudinary ngoài transaction, có bù trừ xóa asset khi lỗi DB và xóa asset cũ sau `COMMIT`.
+Hệ thống Backend cho nền tảng đấu giá trực tuyến **OmniBid**, xây dựng theo kiến trúc phân tầng nguyên khối (**Monolith Layered Architecture**) trên **Spring Boot 4.0.9**, **Java 21 LTS**, **MySQL 8.0+**, **Flyway**, **Cloudinary**, **Springdoc OpenAPI (Swagger UI)** và **WebSocket STOMP**.
 
 ---
 
-## 2. Cấu trúc thư mục
+## 1. Yêu cầu môi trường
 
-```text
-src/main/java/com/omnibid/
- ├── common/          # ApiResponse, ErrorCode, BusinessException, GlobalExceptionHandler, ImageValidator, PageResponse, SortWhitelist
- ├── config/          # SecurityConfig, WebSocketConfig, DateTimeConfig, JacksonConfig, CloudinaryConfig, AppProperties
- ├── controller/      # REST Controllers (và controller/admin/*) — đúng 54 endpoint /api/v1/**
- ├── dto/             # Request & Response DTOs
- ├── entity/          # 10 JPA Entities khớp Flyway V1
- ├── enums/           # Enums trạng thái nghiệp vụ v4
- ├── gateway/         # MockPaymentGateway & DefaultMockPaymentGateway
- ├── listener/        # NotificationPushListener (AFTER_COMMIT)
- ├── repository/      # 10 Spring Data JPA Repositories + Specifications
- ├── scheduler/       # AuctionScheduler & OrderScheduler
- ├── security/        # JwtTokenProvider (ver), JwtAuthenticationFilter, LoginAttemptLimiter (429), PublicEndpointMatcher
- └── service/         # Business Services, AuctionCloser, OrderLifecycleSupport, CloudinaryImageStorageService
+- **Java 21 LTS** (OpenJDK / Eclipse Temurin 21)
+- **MySQL 8.0+** (charset `utf8mb4`, collation `utf8mb4_unicode_ci`) — hoặc dùng **Docker Compose**
+- **Docker & Docker Compose** (cho triển khai container và chạy Integration Tests bằng Testcontainers)
+
+---
+
+## 2. Cấu hình `.env` và `ADMIN_INITIAL_PASSWORD`
+
+Tất cả bí mật và thông số môi trường được nạp từ biến môi trường hoặc tệp `.env` (không commit `.env` lên Git):
+
+```bash
+cp .env.example .env
 ```
 
----
-
-## 3. Tài khoản Admin mặc định (Flyway V2)
-
-Khi Flyway chạy migration `V2__seed_data.sql` trên database mới, hệ thống tạo sẵn 1 tài khoản quản trị:
-
-| Email | Mật khẩu mặc định | Vai trò |
-| :--- | :---: | :---: |
-| `admin@omnibid.local` | `Admin@123456` | `ADMIN` |
-
-> [!WARNING]
-> **Bắt buộc đổi mật khẩu ngay** qua `PATCH /api/v1/users/me/password` sau lần đăng nhập đầu tiên trên môi trường thật hoặc chia sẻ.
-
----
-
-## 4. Hướng dẫn cài đặt & khởi chạy
-
-### Yêu cầu
-- **Java 17** (OpenJDK 17)
-- **MySQL 8.0+** (charset `utf8mb4`, collation `utf8mb4_unicode_ci`)
-- **Docker Desktop** (chỉ cần khi chạy Integration Test `verify`)
-
-### Biến môi trường cần thiết
-
-Các cấu hình nhạy cảm được đọc từ biến môi trường hoặc tệp `.env` ở thư mục gốc dự án (tạo từ mẫu [.env.example](.env.example), đã nằm trong `.gitignore`):
+Các biến quan trọng:
 
 | Biến môi trường | Mô tả |
 | :--- | :--- |
-| `DB_URL` | JDBC URL MySQL (ví dụ `jdbc:mysql://localhost:3306/omnibid_v4?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`) |
-| `DB_USERNAME`, `DB_PASSWORD` | Tài khoản kết nối MySQL |
-| `JWT_SECRET` | Chuỗi bí mật ký HS256 (tối thiểu 32 ký tự / 256-bit) |
-| `ADMIN_INITIAL_PASSWORD` | *(Tùy chọn, khuyến nghị trên Production)* Tự động đổi mật khẩu tài khoản `admin@omnibid.local` khi khởi động nếu còn dùng mật khẩu mặc định |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Thông tin tài khoản Cloudinary (nếu bỏ trống ứng dụng vẫn khởi động nhưng API upload ảnh sẽ trả `502 IMAGE_UPLOAD_FAILED`) |
+| `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD` | Cấu hình MySQL cho Docker Compose |
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | Kết nối MySQL cho chạy local (`docker-compose.yml` tự trỏ `DB_URL` về service `mysql`) |
+| `JWT_SECRET` | Khóa bí mật ký HS256 (tối thiểu 32 ký tự / 256-bit) |
+| `JWT_ACCESS_EXPIRATION_MS` | Thời hạn Access Token tính theo ms (mặc định `900000` = 15 phút) |
+| `REFRESH_TOKEN_EXPIRATION_DAYS` | Thời hạn Refresh Token theo ngày (mặc định `7`) |
+| `REFRESH_COOKIE_NAME` | Tên HttpOnly cookie (mặc định `omnibid_refresh_token`) |
+| `COOKIE_SECURE`, `COOKIE_SAME_SITE`, `COOKIE_PATH` | Thuộc tính cookie (`COOKIE_SECURE=true` trên HTTPS production, `Path=/api/v1/auth`) |
+| `CORS_ALLOWED_ORIGINS` | Danh sách origin hợp lệ phân cách bằng dấu phẩy (cấm `*` khi bật credentials) |
+| `ADMIN_INITIAL_EMAIL`, `ADMIN_INITIAL_PASSWORD` | Tài khoản ADMIN khởi tạo lần đầu |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Cấu hình Cloudinary (tùy chọn khi khởi động; cần khi upload ảnh) |
 
-### Khởi chạy ứng dụng
+### Cách hoạt động của `ADMIN_INITIAL_PASSWORD`
 
-- **Môi trường phát triển cục bộ (đọc biến từ `.env`):**
-  ```powershell
-  Copy-Item .env.example .env
-  .\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=dev
-  ```
-- **Chế độ Demo (nạp dữ liệu mẫu `V3__demo_data.sql`, rút ngắn thời lượng phiên tối thiểu xuống 2 phút, scheduler 5s):**
-  ```powershell
-  .\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=demo
-  ```
-
-Ứng dụng lắng nghe tại `http://localhost:8080` và WebSocket STOMP tại `ws://localhost:8080/ws`.
-
----
-
-## 5. Danh sách 54 API Endpoint (v4)
-
-Toàn bộ đặc tả 54 endpoint REST `/api/v1/**`, tham số, mã HTTP, 24 mã lỗi, và cấu trúc WebSocket `/ws` + `/topic/auctions/{id}` được tài liệu hóa chi tiết tại:
-- [API_SPEC_v4.md](.agents/skills/omnibid-v4-sync/references/API_SPEC_v4.md)
-- [RESPONSE_DTO_v4.md](.agents/skills/omnibid-v4-sync/references/RESPONSE_DTO_v4.md)
-- [API_CHANGES_FOR_FRONTEND.md](docs/v4/API_CHANGES_FOR_FRONTEND.md) (bảng tổng hợp thay đổi từ bản cũ sang v4 cho Frontend)
-
-Tóm tắt nhóm endpoint:
-- **Xác thực (`/api/v1/auth`):** 3 endpoint (`register`, `login`, `logout`)
-- **Hồ sơ cá nhân (`/api/v1/users/me`):** 4 endpoint (xem, sửa, đổi mật khẩu, đổi avatar)
-- **Danh mục công khai (`/api/v1/categories`):** 1 endpoint
-- **Sản phẩm người bán (`/api/v1/products`):** 7 endpoint (tạo multipart 1–5 ảnh, danh sách của tôi, chi tiết, sửa, xóa, thêm ảnh, xóa ảnh)
-- **Phiên đấu giá & Đặt giá (`/api/v1/auctions`, `/api/v1/bids`):** 10 endpoint (tìm kiếm, chi tiết, tạo, sửa, hủy, của tôi, đặt giá `POST /auctions/{id}/bids`, lịch sử phiên, lịch sử của tôi)
-- **Đơn hàng & Thanh toán (`/api/v1/orders`):** 7 endpoint (danh sách, chi tiết, cập nhật giao hàng, thanh toán đồng bộ, lịch sử thanh toán, gửi hàng `/ship`, xác nhận nhận hàng `/confirm-receipt`)
-- **Thông báo & Báo cáo (`/api/v1/notifications`, `/api/v1/reports`):** 3 endpoint
-- **Quản trị (`/api/v1/admin/**`):** 19 endpoint (người dùng, sản phẩm, phiên, đơn hàng, báo cáo, danh mục, thống kê tích lũy)
+- Flyway (`V2__seed_data.sql`) **không** chứa mật khẩu ADMIN hardcode, chỉ seed danh mục sản phẩm.
+- `AdminBootstrapInitializer` chạy sau khi Flyway hoàn tất:
+  - Nếu tài khoản `ADMIN_INITIAL_EMAIL` (mặc định `admin@omnibid.local`) **chưa tồn tại**: tạo mới với mật khẩu từ `ADMIN_INITIAL_PASSWORD` đã hash bằng `BCryptPasswordEncoder`.
+  - Nếu **đã tồn tại**: bỏ qua (idempotent, không ghi đè mật khẩu).
+  - Nếu **chưa tồn tại** nhưng `ADMIN_INITIAL_PASSWORD` bị trống hoặc còn giá trị mẫu `CHANGE_ME_TO_A_STRONG_PASSWORD`: ứng dụng **fail-fast** khi khởi động.
 
 ---
 
-## 6. Lệnh kiểm thử & rà soát
+## 3. Chạy Backend Local
 
 ```powershell
-# Biên dịch mã nguồn và kiểm thử
-.\mvnw.cmd test-compile
-
-# Chạy toàn bộ Unit Test (không cần Docker)
-.\mvnw.cmd test
-
-# Chạy toàn bộ Unit Test + Integration Test với Testcontainers MySQL 8.0 (cần Docker Desktop)
-.\mvnw.cmd verify
-
-# Rà soát tuân thủ chuẩn v4 (10 bảng, 54 endpoint, 24 mã lỗi, không từ khóa cũ)
-powershell -ExecutionPolicy Bypass -File .agents\skills\omnibid-v4-sync\scripts\verify-v4.ps1
+# PowerShell (Windows)
+Copy-Item .env.example .env
+# Sửa .env (DB_*, JWT_SECRET, ADMIN_INITIAL_PASSWORD)
+.\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=dev
 ```
+
+Chạy chế độ Demo (nạp dữ liệu mẫu `V4__demo_data.sql`, rút ngắn thời lượng phiên xuống 2 phút):
+
+```powershell
+.\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=demo
+```
+
+Ứng dụng lắng nghe tại `http://localhost:8080`.
+
+---
+
+## 4. Chạy bằng Docker Compose
+
+```bash
+cp .env.example .env
+# Cập nhật các biến CHANGE_ME_* trong .env
+docker compose up --build -d
+docker compose logs -f backend
+docker compose down
+```
+
+- MySQL sử dụng named volume `mysql_data`; `docker compose down` **không** xóa dữ liệu database (chỉ xóa khi dùng `docker compose down -v`).
+- Backend chỉ khởi động sau khi MySQL pass healthcheck (`mysqladmin ping`).
+- Health endpoint: `GET http://localhost:8080/actuator/health`.
+
+---
+
+## 5. Swagger UI & OpenAPI
+
+- **Swagger UI:** `http://localhost:8080/swagger-ui/index.html`
+- **OpenAPI JSON:** `http://localhost:8080/v3/api-docs`
+- Hỗ trợ xác thực `Bearer JWT` trực tiếp qua nút **Authorize** trên Swagger UI.
+
+---
+
+## 6. Authentication Flow (Access Token + Refresh Token HttpOnly Cookie)
+
+Hệ thống không lưu JWT hoặc refresh token trong `localStorage`:
+
+1. `POST /api/v1/auth/login`
+   - Trả `accessToken` ngắn hạn (mặc định 15 phút) trong JSON body (giữ trong bộ nhớ RAM của client).
+   - Đặt `refreshToken` (opaque 256-bit, chỉ lưu SHA-256 hash trong bảng `refresh_tokens`) vào **HttpOnly Cookie** (`Path=/api/v1/auth`, `SameSite=Lax`, `Secure` bật ở HTTPS production). Không trả `refreshToken` trong body.
+2. Client gọi API bảo vệ với `Authorization: Bearer <accessToken>`.
+3. Khi `accessToken` hết hạn (401), client gọi `POST /api/v1/auth/refresh` với `credentials: 'include'`.
+   - Backend kiểm tra `Origin`/`Referer` chống CSRF, khóa dòng `PESSIMISTIC_WRITE`, kiểm tra hạn & trạng thái tài khoản, **rotate** sang refresh token mới trong cùng `family_id`, thu hồi token cũ và cấp `accessToken` mới.
+   - Nếu phát hiện tái sử dụng token đã thu hồi (**reuse detection**): thu hồi toàn bộ `family_id`, xóa cookie và trả `401 UNAUTHORIZED`.
+4. `POST /api/v1/auth/logout` (hoặc đổi mật khẩu / bị khóa tài khoản): tăng `token_version`, thu hồi toàn bộ refresh token của người dùng và xóa cookie (`Max-Age=0`).
+
+Xem chi tiết tích hợp Frontend (single-flight refresh interceptor, xử lý CSRF, logout) tại [docs/AUTH_AND_WEBSOCKET.md](docs/AUTH_AND_WEBSOCKET.md).
+
+---
+
+## 7. WebSocket & STOMP Realtime Notifications
+
+- **Endpoint:** `ws://localhost:8080/ws` (STOMP thuần qua WebSocket, không SockJS)
+- **Prefixes:** Broker `/topic`, `/queue` · App `/app` · User `/user`
+- **Destinations:**
+  - `/user/queue/notifications` — Thông báo cá nhân realtime (bắt buộc JWT hợp lệ trên STOMP `CONNECT` header `Authorization: Bearer <accessToken>`). Không thể giả mạo user ID để subscribe thông báo của người khác.
+  - `/topic/auctions/{id}` — Sự kiện phiên đấu giá (`BID_PLACED`, `AUCTION_UPDATED`, `AUCTION_ENDED`, `AUCTION_CANCELLED`).
+- **Bảo đảm giao dịch:** Thông báo chỉ được lưu DB trong `REQUIRES_NEW` sau `AFTER_COMMIT` của transaction nghiệp vụ, rồi mới đẩy qua `SimpMessagingTemplate.convertAndSendToUser(username, "/queue/notifications", payload)`. Nếu user offline, thông báo vẫn được lưu đầy đủ trong DB và đọc qua `GET /api/v1/notifications`.
+
+Xem hướng dẫn tích hợp STOMP client và payload chi tiết tại [docs/AUTH_AND_WEBSOCKET.md](docs/AUTH_AND_WEBSOCKET.md).
+
+---
+
+## 8. Lệnh Build, Test và Verify
+
+```bash
+# Biên dịch mã nguồn & test (Java 21)
+./mvnw test-compile
+
+# Chạy toàn bộ Unit Tests (không cần Docker)
+./mvnw test
+
+# Chạy toàn bộ Unit Tests + Integration Tests (Testcontainers MySQL 8.0, cần Docker)
+./mvnw clean verify
+
+# Đóng gói JAR
+./mvnw clean package -DskipTests
+```
+
+GitHub Actions CI (`.github/workflows/ci.yml`) tự động chạy `./mvnw --batch-mode --no-transfer-progress verify` trên `ubuntu-latest` với JDK 21 (Temurin) khi push hoặc tạo pull request.

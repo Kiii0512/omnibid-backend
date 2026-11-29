@@ -35,8 +35,8 @@ public class ApiContractIT extends BaseIT {
     private RequestMappingHandlerMapping handlerMapping;
 
     @Test
-    @DisplayName("INT-API-00 Hợp đồng REST v4: đúng 54 endpoint dưới /api/v1/**")
-    void testExact54RestEndpoints() {
+    @DisplayName("INT-API-00 Hợp đồng REST: đúng 55 endpoint dưới /api/v1/** (54 v4 + POST /auth/refresh)")
+    void testExactRestEndpoints() {
         Set<String> endpoints = new HashSet<>();
         for (RequestMappingInfo info : handlerMapping.getHandlerMethods().keySet()) {
             Set<String> patterns = info.getPatternValues();
@@ -50,8 +50,21 @@ public class ApiContractIT extends BaseIT {
             }
         }
         assertThat(endpoints)
-                .as("Số lượng endpoint /api/v1/** phải đúng 54 theo API_SPEC_v4.md")
-                .hasSize(54);
+                .as("Số lượng endpoint /api/v1/** phải là 55 (54 v4 + POST /api/v1/auth/refresh)")
+                .hasSize(55);
+    }
+
+    @Test
+    @DisplayName("INT-API-00b OpenAPI /v3/api-docs và Swagger UI /swagger-ui/index.html truy cập công khai")
+    void testOpenApiAndSwaggerUiAccessible() {
+        ResponseEntity<String> docsRes = api.anonymous().get("http://localhost:" + port + "/v3/api-docs");
+        assertThat(docsRes.getStatusCode().value()).isEqualTo(200);
+        assertThat(docsRes.getBody()).contains("Omnibid Backend API");
+        assertThat(docsRes.getBody()).contains("bearerAuth");
+
+        ResponseEntity<String> uiRes = api.anonymous().get("http://localhost:" + port + "/swagger-ui/index.html");
+        assertThat(uiRes.getStatusCode().value()).isEqualTo(200);
+        assertThat(uiRes.getBody()).contains("Swagger UI");
     }
 
     @Test
