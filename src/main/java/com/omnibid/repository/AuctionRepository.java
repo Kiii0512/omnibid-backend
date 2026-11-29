@@ -41,11 +41,11 @@ public interface AuctionRepository extends JpaRepository<Auction, Long>, JpaSpec
 
     List<Auction> findByStatusAndEndTimeLessThanEqual(AuctionStatus status, Instant now);
 
-    @Query("SELECT a.id FROM Auction a WHERE a.status = :status AND a.startTime <= :now")
-    List<Long> findIdsByStatusAndStartTimeLessThanEqual(@Param("status") AuctionStatus status, @Param("now") Instant now);
+    @Query("SELECT a.id FROM Auction a WHERE a.status = :status AND a.startTime <= :now ORDER BY a.startTime ASC, a.id ASC")
+    List<Long> findIdsByStatusAndStartTimeLessThanEqual(@Param("status") AuctionStatus status, @Param("now") Instant now, Pageable pageable);
 
-    @Query("SELECT a.id FROM Auction a WHERE a.status = :status AND a.endTime <= :now")
-    List<Long> findIdsByStatusAndEndTimeLessThanEqual(@Param("status") AuctionStatus status, @Param("now") Instant now);
+    @Query("SELECT a.id FROM Auction a WHERE a.status = :status AND a.endTime <= :now ORDER BY a.endTime ASC, a.id ASC")
+    List<Long> findIdsByStatusAndEndTimeLessThanEqual(@Param("status") AuctionStatus status, @Param("now") Instant now, Pageable pageable);
 
     Optional<Auction> findFirstByProductIdAndStatusIn(Long productId, Collection<AuctionStatus> statuses);
 
@@ -61,6 +61,8 @@ public interface AuctionRepository extends JpaRepository<Auction, Long>, JpaSpec
     long countByStatus(AuctionStatus status);
 
     boolean existsByProductId(Long productId);
+
+    boolean existsByProductIdAndStatusIn(Long productId, Collection<AuctionStatus> statuses);
 
     Page<Auction> findBySellerId(Long sellerId, Pageable pageable);
 
@@ -80,7 +82,7 @@ public interface AuctionRepository extends JpaRepository<Auction, Long>, JpaSpec
           AND (:sellerId IS NULL OR a.sellerId = :sellerId)
           AND (:keyword IS NULL OR EXISTS (
               SELECT 1 FROM Product p
-              WHERE p.id = a.productId AND LOWER(p.title) LIKE LOWER(CONCAT('%', :keyword, '%'))
+              WHERE p.id = a.productId AND LOWER(p.title) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
           ))
     """)
     Page<Auction> findAdminAuctions(@Param("keyword") String keyword,
@@ -96,4 +98,7 @@ public interface AuctionRepository extends JpaRepository<Auction, Long>, JpaSpec
 
     @Query("SELECT p.categoryId, COUNT(a) FROM Auction a JOIN Product p ON a.productId = p.id WHERE a.status = com.omnibid.enums.AuctionStatus.ACTIVE GROUP BY p.categoryId")
     List<Object[]> countActiveAuctionsGroupedByCategory();
+
+    @Query("SELECT CASE WHEN COUNT(a) > 0 THEN true ELSE false END FROM Auction a JOIN Product p ON a.productId = p.id WHERE a.id = :auctionId AND p.status <> com.omnibid.enums.ProductStatus.HIDDEN")
+    boolean isPubliclyVisible(@Param("auctionId") Long auctionId);
 }

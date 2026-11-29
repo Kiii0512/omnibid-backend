@@ -42,6 +42,8 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     List<Order> findByProductIdAndStatusIn(Long productId, Collection<OrderStatus> statuses);
 
+    boolean existsByProductIdAndStatusIn(Long productId, Collection<OrderStatus> statuses);
+
     @Query("SELECT o FROM Order o WHERE o.status = com.omnibid.enums.OrderStatus.PENDING_PAYMENT AND (o.buyerId = :userId OR o.sellerId = :userId) ORDER BY o.id ASC")
     List<Order> findUnpaidOrdersByUser(@Param("userId") Long userId);
 
@@ -57,11 +59,11 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("SELECT o FROM Order o WHERE (:status IS NULL OR o.status = :status)")
     Page<Order> findAllByStatus(@Param("status") OrderStatus status, Pageable pageable);
 
-    @Query("SELECT o.id FROM Order o WHERE o.status = :status AND o.paymentDeadline <= :now")
-    List<Long> findIdsByStatusAndPaymentDeadlineLessThanEqual(@Param("status") OrderStatus status, @Param("now") Instant now);
+    @Query("SELECT o.id FROM Order o WHERE o.status = :status AND o.paymentDeadline <= :now ORDER BY o.paymentDeadline ASC, o.id ASC")
+    List<Long> findIdsByStatusAndPaymentDeadlineLessThanEqual(@Param("status") OrderStatus status, @Param("now") Instant now, Pageable pageable);
 
-    @Query("SELECT o.id FROM Order o WHERE o.status = :status AND o.confirmDeadline <= :now")
-    List<Long> findIdsByStatusAndConfirmDeadlineLessThanEqual(@Param("status") OrderStatus status, @Param("now") Instant now);
+    @Query("SELECT o.id FROM Order o WHERE o.status = :status AND o.confirmDeadline <= :now ORDER BY o.confirmDeadline ASC, o.id ASC")
+    List<Long> findIdsByStatusAndConfirmDeadlineLessThanEqual(@Param("status") OrderStatus status, @Param("now") Instant now, Pageable pageable);
 
     long countByStatus(OrderStatus status);
 

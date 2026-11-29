@@ -21,15 +21,36 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmail(String email);
 
-    @Modifying(flushAutomatically = true)
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE User u SET u.status = :status WHERE u.id = :id")
     int updateStatus(@Param("id") Long id, @Param("status") UserStatus status);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE User u SET u.tokenVersion = u.tokenVersion + 1 WHERE u.id = :id")
+    int incrementTokenVersion(@Param("id") Long id);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE User u SET u.passwordHash = :passwordHash, u.tokenVersion = u.tokenVersion + 1 WHERE u.id = :id")
+    int updatePasswordAndIncrementTokenVersion(@Param("id") Long id, @Param("passwordHash") String passwordHash);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE User u SET u.fullName = :fullName, u.phoneNumber = :phoneNumber, u.address = :address WHERE u.id = :id")
+    int updateProfileFields(@Param("id") Long id,
+                            @Param("fullName") String fullName,
+                            @Param("phoneNumber") String phoneNumber,
+                            @Param("address") String address);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE User u SET u.avatarUrl = :avatarUrl, u.avatarPublicId = :avatarPublicId WHERE u.id = :id")
+    int updateAvatarFields(@Param("id") Long id,
+                           @Param("avatarUrl") String avatarUrl,
+                           @Param("avatarPublicId") String avatarPublicId);
 
     @Query("""
         SELECT u FROM User u
         WHERE (:status IS NULL OR u.status = :status)
           AND (:role IS NULL OR u.role = :role)
-          AND (:keyword IS NULL OR LOWER(u.email) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', :keyword, '%')))
+          AND (:keyword IS NULL OR LOWER(u.email) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\' OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\')
     """)
     Page<User> findAdminUsers(@Param("keyword") String keyword,
                               @Param("status") UserStatus status,

@@ -47,6 +47,8 @@ public class AppProperties {
     public static class Scheduler {
         @DurationUnit(ChronoUnit.SECONDS)
         private Duration intervalSeconds = Duration.ofSeconds(10);
+
+        private int batchSize = 100;
     }
 
     @Getter
@@ -70,6 +72,10 @@ public class AppProperties {
 
             @DurationUnit(ChronoUnit.MINUTES)
             private Duration blockMinutes = Duration.ofMinutes(15);
+
+            private int maxEntries = 50_000;
+
+            private String trustedProxies = "";
         }
     }
 
