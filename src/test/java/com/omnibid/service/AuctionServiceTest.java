@@ -32,6 +32,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 
 import java.math.BigDecimal;
@@ -359,5 +364,70 @@ class AuctionServiceTest {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> auctionService.getAuctionById(100L, new CurrentUser(1L, false)));
         assertEquals(ErrorCode.NOT_FOUND, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("GET /auctions/{id}: vẫn cho xem phiên ENDED khi sản phẩm không HIDDEN")
+    void getAuctionById_EndedWithVisibleProduct_Succeeds() {
+        sampleAuction.setStatus(AuctionStatus.ENDED);
+        sampleProduct.setStatus(ProductStatus.SOLD);
+        when(auctionRepository.findById(100L)).thenReturn(Optional.of(sampleAuction));
+        when(productRepository.findById(10L)).thenReturn(Optional.of(sampleProduct));
+        when(userRepository.findAllById(any())).thenReturn(List.of(sampleSeller));
+        when(productImageRepository.findByProductIdOrderByIdAsc(10L)).thenReturn(List.of());
+
+        AuctionDetailResponse response = auctionService.getAuctionById(100L, null);
+
+        assertNotNull(response);
+        assertEquals(AuctionStatus.ENDED, response.status());
+    }
+
+    @Test
+    @DisplayName("GET /auctions: không truyền status + sort=endTime,asc -> bỏ Sort khỏi Pageable để ưu tiên ACTIVE trước SCHEDULED")
+    @SuppressWarnings("unchecked")
+    void searchAuctions_NoStatusAndEndTimeAsc_StripsPageableSort() {
+        Pageable pageable = PageRequest.of(1, 20, Sort.by(Sort.Direction.ASC, "endTime"));
+        when(auctionRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(Page.empty());
+
+        auctionService.searchAuctions(null, null, null, null, null, null, pageable);
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(auctionRepository).findAll(any(Specification.class), pageableCaptor.capture());
+        Pageable passed = pageableCaptor.getValue();
+        assertEquals(1, passed.getPageNumber());
+        assertEquals(20, passed.getPageSize());
+        assertTrue(passed.getSort().isUnsorted());
+    }
+
+    @Test
+    @DisplayName("GET /auctions: truyền status (ACTIVE/SCHEDULED/ENDED) + sort=endTime,asc -> giữ nguyên Sort")
+    @SuppressWarnings("unchecked")
+    void searchAuctions_WithExplicitStatus_KeepsPageableSort() {
+        Pageable pageable = PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "endTime"));
+        when(auctionRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(Page.empty());
+
+        for (AuctionStatus status : List.of(AuctionStatus.ACTIVE, AuctionStatus.SCHEDULED, AuctionStatus.ENDED)) {
+            auctionService.searchAuctions(null, null, null, null, status, null, pageable);
+        }
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(auctionRepository, times(3)).findAll(any(Specification.class), pageableCaptor.capture());
+        for (Pageable passed : pageableCaptor.getAllValues()) {
+            assertEquals(pageable.getSort(), passed.getSort());
+        }
+    }
+
+    @Test
+    @DisplayName("GET /auctions: không truyền status + sort khác endTime,asc -> giữ nguyên Sort")
+    @SuppressWarnings("unchecked")
+    void searchAuctions_NoStatusWithOtherSort_KeepsPageableSort() {
+        Pageable pageable = PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "createdAt"));
+        when(auctionRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(Page.empty());
+
+        auctionService.searchAuctions(null, null, null, null, null, null, pageable);
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(auctionRepository).findAll(any(Specification.class), pageableCaptor.capture());
+        assertEquals(pageable.getSort(), pageableCaptor.getValue().getSort());
     }
 }

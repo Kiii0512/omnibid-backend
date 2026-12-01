@@ -30,7 +30,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -164,11 +166,30 @@ public class AuctionServiceImpl implements AuctionService {
     ) {
         SortWhitelist.validateDirections(pageable, PUBLIC_AUCTION_SORTS);
 
+        boolean prioritizeActiveFirst = status == null && isEndTimeAscSort(pageable);
+        Sort prioritySort = prioritizeActiveFirst ? pageable.getSort() : null;
+        Pageable effectivePageable = prioritizeActiveFirst ? stripSort(pageable) : pageable;
+
         Specification<Auction> spec = AuctionSpecification.publicFilter(
-                keyword, categoryId, minPrice, maxPrice, status, endBefore
+                keyword, categoryId, minPrice, maxPrice, status, endBefore, prioritySort
         );
-        Page<Auction> page = auctionRepository.findAll(spec, pageable);
+        Page<Auction> page = auctionRepository.findAll(spec, effectivePageable);
         return auctionMapper.toSummaryPage(page);
+    }
+
+    private boolean isEndTimeAscSort(Pageable pageable) {
+        if (pageable == null || pageable.getSort().isUnsorted()) {
+            return false;
+        }
+        Sort.Order firstOrder = pageable.getSort().iterator().next();
+        return "endTime".equals(firstOrder.getProperty()) && firstOrder.isAscending();
+    }
+
+    private Pageable stripSort(Pageable pageable) {
+        if (pageable == null || pageable.isUnpaged()) {
+            return Pageable.unpaged();
+        }
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
     }
 
     @Override

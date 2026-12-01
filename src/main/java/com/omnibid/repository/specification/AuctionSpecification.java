@@ -5,9 +5,12 @@ import com.omnibid.entity.Auction;
 import com.omnibid.entity.Product;
 import com.omnibid.enums.AuctionStatus;
 import com.omnibid.enums.ProductStatus;
+import jakarta.persistence.criteria.Order;
+import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
@@ -16,6 +19,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class AuctionSpecification {
+
+    private static final List<AuctionStatus> DEFAULT_PUBLIC_STATUSES = List.of(
+            AuctionStatus.ACTIVE,
+            AuctionStatus.SCHEDULED
+    );
 
     private AuctionSpecification() {}
 
@@ -27,7 +35,22 @@ public final class AuctionSpecification {
             AuctionStatus status,
             Instant endBefore
     ) {
-        return buildFilter(keyword, categoryId, minPrice, maxPrice, status, endBefore, null, true);
+        return publicFilter(keyword, categoryId, minPrice, maxPrice, status, endBefore, null);
+    }
+
+    public static Specification<Auction> publicFilter(
+            String keyword,
+            Long categoryId,
+            BigDecimal minPrice,
+            BigDecimal maxPrice,
+            AuctionStatus status,
+            Instant endBefore,
+            Sort prioritizeActiveWithSort
+    ) {
+        return buildFilter(
+                keyword, categoryId, minPrice, maxPrice, status, endBefore,
+                null, true, true, prioritizeActiveWithSort
+        );
     }
 
     public static Specification<Auction> mineFilter(
@@ -35,7 +58,7 @@ public final class AuctionSpecification {
             AuctionStatus status,
             String keyword
     ) {
-        return buildFilter(keyword, null, null, null, status, null, sellerId, false);
+        return buildFilter(keyword, null, null, null, status, null, sellerId, false, false, null);
     }
 
     private static Specification<Auction> buildFilter(
@@ -46,13 +69,17 @@ public final class AuctionSpecification {
             AuctionStatus status,
             Instant endBefore,
             Long sellerId,
-            boolean excludeHiddenProducts
+            boolean excludeHiddenProducts,
+            boolean defaultOpenStatuses,
+            Sort prioritizeActiveWithSort
     ) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
             if (status != null) {
                 predicates.add(cb.equal(root.get("status"), status));
+            } else if (defaultOpenStatuses) {
+                predicates.add(root.get("status").in(DEFAULT_PUBLIC_STATUSES));
             }
 
             if (sellerId != null) {
@@ -97,6 +124,23 @@ public final class AuctionSpecification {
 
                 subquery.where(cb.and(productPredicates.toArray(new Predicate[0])));
                 predicates.add(root.get("productId").in(subquery));
+            }
+
+            if (prioritizeActiveWithSort != null
+                    && query != null
+                    && query.getResultType() != Long.class
+                    && query.getResultType() != long.class) {
+                List<Order> orders = new ArrayList<>();
+                orders.add(cb.asc(
+                        cb.<Integer>selectCase()
+                                .when(cb.equal(root.get("status"), AuctionStatus.ACTIVE), 0)
+                                .otherwise(1)
+                ));
+                for (Sort.Order sortOrder : prioritizeActiveWithSort) {
+                    Path<?> path = root.get(sortOrder.getProperty());
+                    orders.add(sortOrder.isAscending() ? cb.asc(path) : cb.desc(path));
+                }
+                query.orderBy(orders);
             }
 
             return cb.and(predicates.toArray(new Predicate[0]));
