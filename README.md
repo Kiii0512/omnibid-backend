@@ -1,5 +1,7 @@
 # OmniBid — Online Auction System (Backend)
 
+[![Backend CI](https://github.com/Kiii0512/omnibid-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/Kiii0512/omnibid-backend/actions/workflows/ci.yml)
+
 Hệ thống Backend cho nền tảng đấu giá trực tuyến **OmniBid**, xây dựng theo kiến trúc phân tầng nguyên khối (**Monolith Layered Architecture**) trên **Spring Boot 4.0.9**, **Java 21 LTS**, **MySQL 8.0+**, **Flyway**, **Cloudinary**, **Springdoc OpenAPI (Swagger UI)** và **WebSocket STOMP**.
 
 ---
@@ -127,6 +129,9 @@ Xem hướng dẫn tích hợp STOMP client và payload chi tiết tại [docs/A
 # Chạy toàn bộ Unit Tests (không cần Docker)
 ./mvnw test
 
+# Chạy toàn bộ Unit Tests kèm báo cáo JaCoCo (target/site/jacoco/index.html)
+./mvnw test -Pcoverage
+
 # Chạy toàn bộ Unit Tests + Integration Tests (Testcontainers MySQL 8.0, cần Docker)
 ./mvnw clean verify
 
@@ -134,4 +139,4 @@ Xem hướng dẫn tích hợp STOMP client và payload chi tiết tại [docs/A
 ./mvnw clean package -DskipTests
 ```
 
-GitHub Actions CI (`.github/workflows/ci.yml`) tự động chạy `./mvnw --batch-mode --no-transfer-progress verify` trên `ubuntu-latest` với JDK 21 (Temurin) khi push hoặc tạo pull request.
+GitHub Actions CI/CD (`.github/workflows/ci.yml`) tự động chạy `./mvnw --batch-mode --no-transfer-progress verify -Pcoverage` trên `ubuntu-latest` với JDK 21 (Temurin) khi push hoặc tạo pull request và lưu artifact `jacoco-report` (`target/site/jacoco`). Khi push vào `main`, job `build-and-push` sẽ build và push Docker image lên Docker Hub (cần cấu hình GitHub Secrets `DOCKERHUB_USERNAME` và `DOCKERHUB_TOKEN`).
