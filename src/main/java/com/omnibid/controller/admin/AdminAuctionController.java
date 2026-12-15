@@ -9,7 +9,7 @@ import com.omnibid.dto.admin.AdminCancelAuctionRequest;
 import com.omnibid.enums.AuctionStatus;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.security.CustomUserDetails;
-import com.omnibid.service.AdminService;
+import com.omnibid.service.admin.AdminAuctionService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.*;
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminAuctionController {
 
-    private final AdminService adminService;
+    private final AdminAuctionService adminAuctionService;
 
     @GetMapping
     public ApiResponse<PageResponse<AdminAuctionItemResponse>> getAuctions(
@@ -36,7 +36,7 @@ public class AdminAuctionController {
             @RequestParam(required = false) Long sellerId,
             @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        return ApiResponse.ok(adminService.getAuctions(CurrentUser.of(userDetails), keyword, status, sellerId, pageable));
+        return ApiResponse.ok(adminAuctionService.getAuctions(CurrentUser.of(userDetails), keyword, status, sellerId, pageable));
     }
 
     @GetMapping("/{id}")
@@ -44,7 +44,7 @@ public class AdminAuctionController {
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long id
     ) {
-        return ApiResponse.ok(adminService.getAuctionById(CurrentUser.of(userDetails), id));
+        return ApiResponse.ok(adminAuctionService.getAuctionById(CurrentUser.of(userDetails), id));
     }
 
     @PostMapping("/{id}/cancel")
@@ -53,6 +53,6 @@ public class AdminAuctionController {
             @PathVariable Long id,
             @Valid @RequestBody AdminCancelAuctionRequest request
     ) {
-        return ApiResponse.ok(adminService.cancelAuction(CurrentUser.of(userDetails), id, request));
+        return ApiResponse.ok(adminAuctionService.cancelAuction(CurrentUser.of(userDetails), id, request));
     }
 }

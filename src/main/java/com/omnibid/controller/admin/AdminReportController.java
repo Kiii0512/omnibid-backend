@@ -1,4 +1,4 @@
-package com.omnibid.controller;
+package com.omnibid.controller.admin;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;

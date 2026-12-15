@@ -1,19 +1,29 @@
 package com.omnibid.controller;
 
 import com.omnibid.common.GlobalExceptionHandler;
+import com.omnibid.common.PageResponse;
 import com.omnibid.controller.admin.*;
 import com.omnibid.dto.admin.*;
 import com.omnibid.dto.category.AdminCategoryResponse;
 import com.omnibid.dto.category.CategoryRequest;
+import com.omnibid.dto.report.AdminReportItemResponse;
+import com.omnibid.dto.report.ReportTargetSummary;
+import com.omnibid.dto.user.UserRef;
 import com.omnibid.entity.User;
 import com.omnibid.enums.AuctionStatus;
 import com.omnibid.enums.OrderStatus;
 import com.omnibid.enums.ProductStatus;
+import com.omnibid.enums.ReportStatus;
 import com.omnibid.enums.UserRole;
 import com.omnibid.enums.UserStatus;
 import com.omnibid.security.CustomUserDetails;
-import com.omnibid.service.AdminService;
 import com.omnibid.service.CategoryService;
+import com.omnibid.service.ReportService;
+import com.omnibid.service.admin.AdminAuctionService;
+import com.omnibid.service.admin.AdminOrderService;
+import com.omnibid.service.admin.AdminProductService;
+import com.omnibid.service.admin.AdminStatisticsService;
+import com.omnibid.service.admin.AdminUserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,9 +61,19 @@ class AdminControllerTest {
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
     @Mock
-    private AdminService adminService;
+    private AdminUserService adminUserService;
+    @Mock
+    private AdminProductService adminProductService;
+    @Mock
+    private AdminAuctionService adminAuctionService;
+    @Mock
+    private AdminOrderService adminOrderService;
+    @Mock
+    private AdminStatisticsService adminStatisticsService;
     @Mock
     private CategoryService categoryService;
+    @Mock
+    private ReportService reportService;
 
     private CustomUserDetails adminUserDetails;
 
@@ -84,12 +104,13 @@ class AdminControllerTest {
         };
 
         mockMvc = MockMvcBuilders.standaloneSetup(
-                        new AdminUserController(adminService),
-                        new AdminProductController(adminService),
-                        new AdminAuctionController(adminService),
-                        new AdminOrderController(adminService),
+                        new AdminUserController(adminUserService),
+                        new AdminProductController(adminProductService),
+                        new AdminAuctionController(adminAuctionService),
+                        new AdminOrderController(adminOrderService),
                         new AdminCategoryController(categoryService),
-                        new AdminStatisticsController(adminService)
+                        new AdminReportController(reportService),
+                        new AdminStatisticsController(adminStatisticsService)
                 )
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver(), authResolver)
@@ -100,7 +121,7 @@ class AdminControllerTest {
     @DisplayName("POST /api/v1/admin/users/{id}/ban — khóa user trả 200")
     void banUser_Success() throws Exception {
         AdminBanUserResponse response = new AdminBanUserResponse(7L, UserStatus.BANNED, 2, 1);
-        when(adminService.banUser(any(), eq(7L), eq("Gian lận"))).thenReturn(response);
+        when(adminUserService.banUser(any(), eq(7L), eq("Gian lận"))).thenReturn(response);
 
         mockMvc.perform(post("/api/v1/admin/users/7/ban")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -117,7 +138,7 @@ class AdminControllerTest {
     @DisplayName("POST /api/v1/admin/products/{id}/hide — ẩn sản phẩm trả 200")
     void hideProduct_Success() throws Exception {
         ProductHideResponse response = new ProductHideResponse(4L, ProductStatus.HIDDEN, 1, 0);
-        when(adminService.hideProduct(any(), eq(4L), eq("Hàng cấm"))).thenReturn(response);
+        when(adminProductService.hideProduct(any(), eq(4L), eq("Hàng cấm"))).thenReturn(response);
 
         mockMvc.perform(post("/api/v1/admin/products/4/hide")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -138,7 +159,7 @@ class AdminControllerTest {
                 "Desc", null, java.util.List.of(), BigDecimal.valueOf(10000), null,
                 null, null, null, null, Instant.now(), "Vi phạm quy định", ProductStatus.AVAILABLE, null
         );
-        when(adminService.cancelAuction(any(), eq(12L), any())).thenReturn(response);
+        when(adminAuctionService.cancelAuction(any(), eq(12L), any())).thenReturn(response);
 
         mockMvc.perform(post("/api/v1/admin/auctions/12/cancel")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -157,7 +178,7 @@ class AdminControllerTest {
                 null, null, Instant.now(), null, Instant.now(),
                 null, null, null, null, null, null, Instant.now(), "Hủy đơn", ProductStatus.AVAILABLE, java.util.List.of()
         );
-        when(adminService.cancelOrder(any(), eq(9L), any())).thenReturn(response);
+        when(adminOrderService.cancelOrder(any(), eq(9L), any())).thenReturn(response);
 
         mockMvc.perform(post("/api/v1/admin/orders/9/cancel")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -194,12 +215,38 @@ class AdminControllerTest {
                 BigDecimal.valueOf(18450000),
                 5L
         );
-        when(adminService.getStatistics(any())).thenReturn(response);
+        when(adminStatisticsService.getStatistics(any())).thenReturn(response);
 
         mockMvc.perform(get("/api/v1/admin/statistics"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.totalUsers").value(120))
                 .andExpect(jsonPath("$.data.pendingReports").value(5));
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/admin/reports — danh sách báo cáo trả 200")
+    void getReports_Success() throws Exception {
+        AdminReportItemResponse item = new AdminReportItemResponse(
+                21L,
+                new UserRef(2L, "Nguyen Buyer"),
+                new ReportTargetSummary(null, null, null),
+                "Hàng hư hỏng",
+                ReportStatus.PENDING,
+                Instant.now()
+        );
+        PageResponse<AdminReportItemResponse> page = PageResponse.<AdminReportItemResponse>builder()
+                .content(java.util.List.of(item))
+                .page(0)
+                .size(10)
+                .totalElements(1)
+                .totalPages(1)
+                .build();
+        when(reportService.getAdminReports(any(), any(), any(), any())).thenReturn(page);
+
+        mockMvc.perform(get("/api/v1/admin/reports"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.content[0].id").value(21));
     }
 }

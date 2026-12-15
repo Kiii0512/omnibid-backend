@@ -11,7 +11,7 @@ import com.omnibid.enums.UserRole;
 import com.omnibid.enums.UserStatus;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.security.CustomUserDetails;
-import com.omnibid.service.AdminService;
+import com.omnibid.service.admin.AdminUserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.*;
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminUserController {
 
-    private final AdminService adminService;
+    private final AdminUserService adminUserService;
 
     @GetMapping
     public ApiResponse<PageResponse<AdminUserResponse>> getUsers(
@@ -38,7 +38,7 @@ public class AdminUserController {
             @RequestParam(required = false) UserRole role,
             @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        return ApiResponse.ok(adminService.getUsers(CurrentUser.of(userDetails), keyword, status, role, pageable));
+        return ApiResponse.ok(adminUserService.getUsers(CurrentUser.of(userDetails), keyword, status, role, pageable));
     }
 
     @PostMapping("/{id}/ban")
@@ -48,7 +48,7 @@ public class AdminUserController {
             @Valid @RequestBody(required = false) AdminReasonRequest request
     ) {
         String reason = request != null ? request.reason() : null;
-        return ApiResponse.ok(adminService.banUser(CurrentUser.of(userDetails), id, reason));
+        return ApiResponse.ok(adminUserService.banUser(CurrentUser.of(userDetails), id, reason));
     }
 
     @PostMapping("/{id}/unban")
@@ -58,6 +58,6 @@ public class AdminUserController {
             @Valid @RequestBody(required = false) AdminReasonRequest request
     ) {
         String reason = request != null ? request.reason() : null;
-        return ApiResponse.ok(adminService.unbanUser(CurrentUser.of(userDetails), id, reason));
+        return ApiResponse.ok(adminUserService.unbanUser(CurrentUser.of(userDetails), id, reason));
     }
 }

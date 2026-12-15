@@ -9,7 +9,7 @@ import com.omnibid.dto.order.OrderSummaryResponse;
 import com.omnibid.enums.OrderStatus;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.security.CustomUserDetails;
-import com.omnibid.service.AdminService;
+import com.omnibid.service.admin.AdminOrderService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -28,7 +28,7 @@ import java.time.Instant;
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminOrderController {
 
-    private final AdminService adminService;
+    private final AdminOrderService adminOrderService;
 
     @GetMapping
     public ApiResponse<PageResponse<OrderSummaryResponse>> getOrders(
@@ -40,7 +40,7 @@ public class AdminOrderController {
             @RequestParam(required = false) Instant toDate,
             @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        return ApiResponse.ok(adminService.getOrders(CurrentUser.of(userDetails), status, buyerId, sellerId, fromDate, toDate, pageable));
+        return ApiResponse.ok(adminOrderService.getOrders(CurrentUser.of(userDetails), status, buyerId, sellerId, fromDate, toDate, pageable));
     }
 
     @GetMapping("/{id}")
@@ -48,7 +48,7 @@ public class AdminOrderController {
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long id
     ) {
-        return ApiResponse.ok(adminService.getOrderById(CurrentUser.of(userDetails), id));
+        return ApiResponse.ok(adminOrderService.getOrderById(CurrentUser.of(userDetails), id));
     }
 
     @PostMapping("/{id}/cancel")
@@ -57,6 +57,6 @@ public class AdminOrderController {
             @PathVariable Long id,
             @Valid @RequestBody AdminCancelOrderRequest request
     ) {
-        return ApiResponse.ok(adminService.cancelOrder(CurrentUser.of(userDetails), id, request));
+        return ApiResponse.ok(adminOrderService.cancelOrder(CurrentUser.of(userDetails), id, request));
     }
 }

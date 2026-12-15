@@ -10,7 +10,7 @@ import com.omnibid.dto.admin.ProductHideResponse;
 import com.omnibid.enums.ProductStatus;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.security.CustomUserDetails;
-import com.omnibid.service.AdminService;
+import com.omnibid.service.admin.AdminProductService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.*;
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminProductController {
 
-    private final AdminService adminService;
+    private final AdminProductService adminProductService;
 
     @GetMapping
     public ApiResponse<PageResponse<AdminProductItemResponse>> getProducts(
@@ -37,7 +37,7 @@ public class AdminProductController {
             @RequestParam(required = false) ProductStatus status,
             @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        return ApiResponse.ok(adminService.getProducts(CurrentUser.of(userDetails), keyword, categoryId, status, pageable));
+        return ApiResponse.ok(adminProductService.getProducts(CurrentUser.of(userDetails), keyword, categoryId, status, pageable));
     }
 
     @GetMapping("/{id}")
@@ -45,7 +45,7 @@ public class AdminProductController {
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long id
     ) {
-        return ApiResponse.ok(adminService.getProductById(CurrentUser.of(userDetails), id));
+        return ApiResponse.ok(adminProductService.getProductById(CurrentUser.of(userDetails), id));
     }
 
     @PostMapping("/{id}/hide")
@@ -55,6 +55,6 @@ public class AdminProductController {
             @Valid @RequestBody(required = false) AdminReasonRequest request
     ) {
         String reason = request != null ? request.reason() : null;
-        return ApiResponse.ok(adminService.hideProduct(CurrentUser.of(userDetails), id, reason));
+        return ApiResponse.ok(adminProductService.hideProduct(CurrentUser.of(userDetails), id, reason));
     }
 }
