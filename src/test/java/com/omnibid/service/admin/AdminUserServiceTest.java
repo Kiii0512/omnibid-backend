@@ -50,6 +50,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -189,9 +190,12 @@ class AdminUserServiceTest {
 
         InOrder inOrder = inOrder(userRepository, auctionRepository, orderRepository, productRepository);
         inOrder.verify(userRepository).updateStatus(SELLER_ID, UserStatus.BANNED);
+        inOrder.verify(userRepository).incrementTokenVersion(SELLER_ID);
         inOrder.verify(auctionRepository).findAllByIdInForUpdateOrderByIdAsc(List.of(AUCTION_ID));
         inOrder.verify(orderRepository).findAllByIdInForUpdateOrderByIdAsc(List.of(ORDER_ID));
         inOrder.verify(productRepository).findAllByIdInForUpdateOrderByIdAsc(List.of(PRODUCT_ID, 11L));
+
+        verify(refreshTokenService).revokeAllForUser(SELLER_ID);
 
         verify(notificationService).notify(eq(SELLER_ID), eq(NotificationType.AUCTION_CANCELLED), anyString(), anyString(), eq("AUCTION"), eq(AUCTION_ID));
         verify(notificationService).notify(eq(BIDDER_ID), eq(NotificationType.AUCTION_CANCELLED), anyString(), anyString(), eq("AUCTION"), eq(AUCTION_ID));
@@ -216,6 +220,30 @@ class AdminUserServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getCode())
                 .isEqualTo(ErrorCode.INVALID_STATUS_TRANSITION);
+
+        verify(userRepository, never()).incrementTokenVersion(any());
+    }
+
+    @Test
+    @DisplayName("banUser: increments token_version and revokes refresh tokens so pre-ban JWTs stay invalid after unban")
+    void banUser_IncrementsTokenVersionAndRevokesRefreshTokens() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser));
+        when(auctionRepository.findIdsBySellerIdAndStatusInOrderByIdAsc(eq(USER_ID), anyList()))
+                .thenReturn(List.of());
+        when(orderRepository.findUnpaidOrderIdsByUserOrderByIdAsc(USER_ID))
+                .thenReturn(List.of());
+
+        AdminBanUserResponse banRes = adminUserService.banUser(adminUser, USER_ID, "Vi pham");
+        assertThat(banRes.status()).isEqualTo(UserStatus.BANNED);
+
+        verify(userRepository).updateStatus(USER_ID, UserStatus.BANNED);
+        verify(userRepository, times(1)).incrementTokenVersion(USER_ID);
+        verify(refreshTokenService).revokeAllForUser(USER_ID);
+
+        activeUser.setStatus(UserStatus.BANNED);
+        AdminUnbanUserResponse unbanRes = adminUserService.unbanUser(adminUser, USER_ID, "Mo khoa");
+        assertThat(unbanRes.status()).isEqualTo(UserStatus.ACTIVE);
+        verify(userRepository, times(1)).incrementTokenVersion(USER_ID);
     }
 
     @Test

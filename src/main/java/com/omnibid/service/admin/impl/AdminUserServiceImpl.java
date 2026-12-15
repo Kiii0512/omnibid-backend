@@ -92,6 +92,7 @@ public class AdminUserServiceImpl implements AdminUserService {
 
         // Single UPDATE without pessimistic lock on users (BUSINESS_RULES §5.9)
         userRepository.updateStatus(userId, UserStatus.BANNED);
+        userRepository.incrementTokenVersion(userId);
         refreshTokenService.revokeAllForUser(userId);
 
         Instant now = Instant.now(clock);
