@@ -331,5 +331,13 @@ public class AuthorizationIT extends BaseIT {
         ResponseEntity<String> res = api.anonymous().options("/orders/1/payments", headers);
         assertThat(res.getStatusCode().is2xxSuccessful()).isTrue();
         assertThat(res.getHeaders().getAccessControlAllowOrigin()).isEqualTo("http://localhost:3000");
+
+        ResponseEntity<String> corsGetRes = api.anonymous().get("/categories", Map.of(
+                "Origin", "http://localhost:3000"
+        ));
+        assertThat(corsGetRes.getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(corsGetRes.getHeaders().getAccessControlAllowOrigin()).isEqualTo("http://localhost:3000");
+        assertThat(corsGetRes.getHeaders().getAccessControlExposeHeaders())
+                .contains("Retry-After", "Date");
     }
 }
