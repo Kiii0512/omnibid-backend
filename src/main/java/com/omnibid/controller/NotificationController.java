@@ -1,72 +1,50 @@
 package com.omnibid.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
-import com.omnibid.common.AppException;
 import com.omnibid.common.PageResponse;
 import com.omnibid.dto.notification.NotificationResponse;
+import com.omnibid.enums.NotificationType;
+import com.omnibid.security.CurrentUser;
 import com.omnibid.security.CustomUserDetails;
 import com.omnibid.service.NotificationService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.http.HttpStatus;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Map;
-
+@Tag(name = "Notifications", description = "Danh sách thông báo và đánh dấu đã đọc (realtime: /user/queue/notifications)")
 @RestController
 @RequestMapping("/api/v1/notifications")
 @RequiredArgsConstructor
+@PreAuthorize("hasRole('USER')")
 public class NotificationController {
 
     private final NotificationService notificationService;
 
     @GetMapping
+    @Operation(summary = "Danh sách thông báo của người dùng hiện tại", description = "Lọc theo isRead, type. Thông báo mới cũng được đẩy realtime qua STOMP /user/queue/notifications.")
     public ApiResponse<PageResponse<NotificationResponse>> getNotifications(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @RequestParam(required = false) Boolean isRead,
-            @RequestParam(required = false) com.omnibid.enums.NotificationType type,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size
+            @RequestParam(required = false) NotificationType type,
+            @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        validateAuth(userDetails);
-        PageResponse<NotificationResponse> result = notificationService.getNotifications(
-                userDetails.getId(), isRead, type, PageRequest.of(page, Math.min(size, 100))
-        );
-        return ApiResponse.success(result);
+        CurrentUser currentUser = CurrentUser.of(userDetails);
+        return ApiResponse.ok(notificationService.getNotifications(currentUser.id(), isRead, type, pageable));
     }
 
-    @PatchMapping("/{id}/read")
+    @PostMapping("/{id}/read")
+    @Operation(summary = "Đánh dấu thông báo đã đọc", description = "Idempotent. Thông báo của người khác trả 403 FORBIDDEN.")
     public ApiResponse<NotificationResponse> markAsRead(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long id
     ) {
-        validateAuth(userDetails);
-        NotificationResponse response = notificationService.markAsRead(userDetails.getId(), id);
-        return ApiResponse.success(response);
-    }
-
-    @GetMapping("/unread-count")
-    public ApiResponse<Map<String, Long>> getUnreadCount(
-            @AuthenticationPrincipal CustomUserDetails userDetails
-    ) {
-        validateAuth(userDetails);
-        long count = notificationService.getUnreadCount(userDetails.getId());
-        return ApiResponse.success(Map.of("unreadCount", count));
-    }
-
-    @PatchMapping("/read-all")
-    public ApiResponse<Map<String, String>> markAllAsRead(
-            @AuthenticationPrincipal CustomUserDetails userDetails
-    ) {
-        validateAuth(userDetails);
-        notificationService.markAllAsRead(userDetails.getId());
-        return ApiResponse.success(Map.of("message", "All notifications marked as read"));
-    }
-
-    private void validateAuth(CustomUserDetails userDetails) {
-        if (userDetails == null) {
-            throw new AppException("UNAUTHORIZED", "User not authenticated", HttpStatus.UNAUTHORIZED);
-        }
+        CurrentUser currentUser = CurrentUser.of(userDetails);
+        return ApiResponse.ok(notificationService.markAsRead(currentUser.id(), id));
     }
 }

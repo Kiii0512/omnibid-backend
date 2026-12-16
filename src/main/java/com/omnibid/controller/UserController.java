@@ -1,6 +1,9 @@
 package com.omnibid.controller;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
+import com.omnibid.common.MessageResponse;
+import com.omnibid.dto.user.AvatarResponse;
 import com.omnibid.dto.user.ChangePasswordRequest;
 import com.omnibid.dto.user.UpdateProfileRequest;
 import com.omnibid.dto.user.UserProfileResponse;
@@ -9,15 +12,17 @@ import com.omnibid.security.CustomUserDetails;
 import com.omnibid.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+@Tag(name = "Users", description = "Hồ sơ người dùng hiện tại, đổi mật khẩu, ảnh đại diện")
 @RestController
 @RequestMapping("/api/v1/users")
 @RequiredArgsConstructor
-@PreAuthorize("isAuthenticated()")
+@PreAuthorize("hasAnyRole('USER', 'ADMIN')")
 public class UserController {
 
     private final UserService userService;
@@ -27,8 +32,7 @@ public class UserController {
             @AuthenticationPrincipal CustomUserDetails userDetails
     ) {
         CurrentUser currentUser = CurrentUser.of(userDetails);
-        UserProfileResponse response = userService.getProfile(currentUser.id());
-        return ApiResponse.success(response);
+        return ApiResponse.ok(userService.getProfile(currentUser.id()));
     }
 
     @PatchMapping("/me")
@@ -37,38 +41,25 @@ public class UserController {
             @Valid @RequestBody UpdateProfileRequest request
     ) {
         CurrentUser currentUser = CurrentUser.of(userDetails);
-        UserProfileResponse response = userService.updateProfile(currentUser.id(), request);
-        return ApiResponse.success("Profile updated successfully", response);
+        return ApiResponse.ok(userService.updateProfile(currentUser.id(), request));
     }
 
-    @PostMapping("/me/avatar")
-    public ApiResponse<UserProfileResponse> uploadAvatarPost(
+    @PostMapping(value = "/me/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<AvatarResponse> uploadAvatar(
             @AuthenticationPrincipal CustomUserDetails userDetails,
-            @RequestParam("file") MultipartFile file
+            @RequestPart(value = "file", required = false) MultipartFile file
     ) {
         CurrentUser currentUser = CurrentUser.of(userDetails);
-        UserProfileResponse response = userService.updateAvatar(currentUser.id(), file);
-        return ApiResponse.success("Avatar updated successfully", response);
-    }
-
-    @PatchMapping("/me/avatar")
-    public ApiResponse<UserProfileResponse> uploadAvatarPatch(
-            @AuthenticationPrincipal CustomUserDetails userDetails,
-            @RequestParam("file") MultipartFile file
-    ) {
-        CurrentUser currentUser = CurrentUser.of(userDetails);
-        UserProfileResponse response = userService.updateAvatar(currentUser.id(), file);
-        return ApiResponse.success("Avatar updated successfully", response);
+        return ApiResponse.ok(userService.updateAvatar(currentUser.id(), file));
     }
 
     @PatchMapping("/me/password")
-    public ApiResponse<Void> changePassword(
+    public ApiResponse<MessageResponse> changePassword(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @Valid @RequestBody ChangePasswordRequest request
     ) {
         CurrentUser currentUser = CurrentUser.of(userDetails);
         userService.changePassword(currentUser.id(), request);
-        return ApiResponse.success("Password changed successfully", null);
+        return ApiResponse.ok(new MessageResponse("Đổi mật khẩu thành công, vui lòng đăng nhập lại"));
     }
 }
-

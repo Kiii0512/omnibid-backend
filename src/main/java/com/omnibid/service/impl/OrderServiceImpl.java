@@ -1,106 +1,81 @@
 package com.omnibid.service.impl;
 
-import com.omnibid.common.AppException;
-import com.omnibid.common.MaskingUtils;
+import com.omnibid.common.BusinessException;
+import com.omnibid.common.ErrorCode;
+import com.omnibid.common.NotificationTemplates;
 import com.omnibid.common.PageResponse;
+import com.omnibid.common.SortWhitelist;
 import com.omnibid.config.AppProperties;
+import com.omnibid.dto.order.OrderConfirmReceiptResponse;
 import com.omnibid.dto.order.OrderDetailResponse;
-import com.omnibid.dto.order.OrderResponse;
+import com.omnibid.dto.order.OrderSummaryResponse;
+import com.omnibid.dto.order.ShipOrderRequest;
+import com.omnibid.dto.order.ShipOrderResponse;
 import com.omnibid.dto.order.ShippingInfoRequest;
-import com.omnibid.entity.*;
+import com.omnibid.dto.user.UserRef;
+import com.omnibid.entity.Auction;
+import com.omnibid.entity.Order;
+import com.omnibid.entity.Product;
+import com.omnibid.entity.ProductImage;
+import com.omnibid.entity.User;
+import com.omnibid.enums.NotificationType;
 import com.omnibid.enums.OrderStatus;
 import com.omnibid.enums.ProductStatus;
-import com.omnibid.enums.ReportStatus;
-import com.omnibid.enums.ReportType;
-import com.omnibid.enums.ShipmentStatus;
-import com.omnibid.repository.*;
+import com.omnibid.repository.OrderRepository;
+import com.omnibid.repository.ProductImageRepository;
+import com.omnibid.repository.ProductRepository;
+import com.omnibid.repository.UserRepository;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.security.OrderAccessPolicy;
 import com.omnibid.service.NotificationService;
 import com.omnibid.service.OrderLifecycleSupport;
 import com.omnibid.service.OrderService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.time.LocalDateTime;
-import java.util.ArrayList;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class OrderServiceImpl implements OrderService {
+
+    private static final Set<String> ALLOWED_ORDER_SORTS = Set.of(
+            "createdAt", "finalPrice", "paymentDeadline", "confirmDeadline", "status"
+    );
 
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final ProductImageRepository productImageRepository;
     private final UserRepository userRepository;
-    private final PaymentRepository paymentRepository;
-    private final ShipmentRepository shipmentRepository;
-    private final ReportRepository reportRepository;
     private final OrderAccessPolicy orderAccessPolicy;
     private final OrderLifecycleSupport orderLifecycleSupport;
     private final AppProperties appProperties;
     private final Clock clock;
-    private NotificationService notificationService;
-
-    @org.springframework.beans.factory.annotation.Autowired
-    public OrderServiceImpl(OrderRepository orderRepository,
-                            ProductRepository productRepository,
-                            ProductImageRepository productImageRepository,
-                            UserRepository userRepository,
-                            PaymentRepository paymentRepository,
-                            ShipmentRepository shipmentRepository,
-                            ReportRepository reportRepository,
-                            OrderAccessPolicy orderAccessPolicy,
-                            OrderLifecycleSupport orderLifecycleSupport,
-                            AppProperties appProperties,
-                            Clock clock,
-                            NotificationService notificationService) {
-        this.orderRepository = orderRepository;
-        this.productRepository = productRepository;
-        this.productImageRepository = productImageRepository;
-        this.userRepository = userRepository;
-        this.paymentRepository = paymentRepository;
-        this.shipmentRepository = shipmentRepository;
-        this.reportRepository = reportRepository;
-        this.orderAccessPolicy = orderAccessPolicy;
-        this.orderLifecycleSupport = orderLifecycleSupport;
-        this.appProperties = appProperties;
-        this.clock = clock;
-        this.notificationService = notificationService;
-    }
-
-    public OrderServiceImpl(OrderRepository orderRepository,
-                            ProductRepository productRepository,
-                            ProductImageRepository productImageRepository,
-                            UserRepository userRepository,
-                            PaymentRepository paymentRepository,
-                            ShipmentRepository shipmentRepository,
-                            ReportRepository reportRepository,
-                            OrderAccessPolicy orderAccessPolicy,
-                            OrderLifecycleSupport orderLifecycleSupport,
-                            AppProperties appProperties,
-                            Clock clock) {
-        this(orderRepository, productRepository, productImageRepository, userRepository, paymentRepository, shipmentRepository, reportRepository, orderAccessPolicy, orderLifecycleSupport, appProperties, clock, null);
-    }
-
-    // Overloaded constructor for tests only testing createFromAuction
-    public OrderServiceImpl(OrderRepository orderRepository, AppProperties appProperties) {
-        this(orderRepository, null, null, null, null, null, null, null, null, appProperties, Clock.systemDefaultZone());
-    }
+    private final NotificationService notificationService;
 
     @Override
     @Transactional
-    public Order createFromAuction(Auction auction) {
+    public Order createFromAuction(Auction auction, Instant now) {
         return orderRepository.findByAuctionId(auction.getId())
                 .orElseGet(() -> {
-                    int deadlineHours = appProperties.getOrder().getPaymentDeadlineHours();
-                    LocalDateTime closedAt = auction.getClosedAt() != null ? auction.getClosedAt() : LocalDateTime.now(clock);
+                    Duration deadline = appProperties.getOrder().getPaymentDeadlineHours();
+                    Instant closedAt = auction.getClosedAt() != null
+                            ? auction.getClosedAt()
+                            : (now != null ? now : Instant.now(clock));
                     Order order = Order.builder()
                             .auctionId(auction.getId())
                             .productId(auction.getProductId())
@@ -108,37 +83,87 @@ public class OrderServiceImpl implements OrderService {
                             .buyerId(auction.getWinnerId())
                             .finalPrice(auction.getFinalPrice())
                             .status(OrderStatus.PENDING_PAYMENT)
-                            .paymentDeadline(closedAt.plusHours(deadlineHours))
+                            .paymentDeadline(closedAt.plus(deadline))
                             .build();
-                    log.info("Creating order for auction {}: buyer={}, amount={}",
-                            auction.getId(), auction.getWinnerId(), auction.getFinalPrice());
+                    log.info("Creating order for auction {}: buyer={}, amount={}, paymentDeadline={}",
+                            auction.getId(), auction.getWinnerId(), auction.getFinalPrice(), order.getPaymentDeadline());
                     return orderRepository.save(order);
                 });
     }
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<OrderResponse> getOrders(CurrentUser currentUser, String role, OrderStatus status, Pageable pageable) {
+    public PageResponse<OrderSummaryResponse> getOrders(CurrentUser currentUser, String role, OrderStatus status, Pageable pageable) {
+        SortWhitelist.validate(pageable, ALLOWED_ORDER_SORTS);
+
         Page<Order> page;
-        if (currentUser.isAdmin()) {
-            page = orderRepository.findAllByStatus(status, pageable);
-        } else if ("buyer".equalsIgnoreCase(role)) {
+        if (role == null || role.isBlank()) {
+            page = orderRepository.findByBuyerOrSeller(currentUser.id(), status, pageable);
+        } else if ("BUYER".equalsIgnoreCase(role.trim())) {
             page = orderRepository.findByBuyerId(currentUser.id(), status, pageable);
-        } else if ("seller".equalsIgnoreCase(role)) {
+        } else if ("SELLER".equalsIgnoreCase(role.trim())) {
             page = orderRepository.findBySellerId(currentUser.id(), status, pageable);
         } else {
-            page = orderRepository.findByBuyerOrSeller(currentUser.id(), status, pageable);
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_ERROR,
+                    "Tham số role không hợp lệ",
+                    Map.of("fields", Map.of("role", "Chỉ chấp nhận BUYER hoặc SELLER"))
+            );
         }
 
-        return PageResponse.from(page, order -> mapToOrderResponse(order, currentUser));
+        List<Order> orders = page.getContent();
+        if (orders.isEmpty()) {
+            return PageResponse.from(page, o -> null);
+        }
+
+        Set<Long> productIds = orders.stream()
+                .map(Order::getProductId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<Long> userIds = new HashSet<>();
+        for (Order o : orders) {
+            if (o.getBuyerId() != null) userIds.add(o.getBuyerId());
+            if (o.getSellerId() != null) userIds.add(o.getSellerId());
+        }
+
+        Map<Long, Product> products = productIds.isEmpty()
+                ? Map.of()
+                : productRepository.findAllById(productIds).stream()
+                        .collect(Collectors.toMap(Product::getId, Function.identity(), (a, b) -> a));
+        Map<Long, User> users = userIds.isEmpty()
+                ? Map.of()
+                : userRepository.findAllById(userIds).stream()
+                        .collect(Collectors.toMap(User::getId, Function.identity(), (a, b) -> a));
+        Map<Long, List<ProductImage>> imagesByProduct = productIds.isEmpty()
+                ? Map.of()
+                : productImageRepository.findByProductIdInOrderByIdAsc(productIds).stream()
+                        .collect(Collectors.groupingBy(ProductImage::getProductId));
+
+        return PageResponse.from(page, o -> {
+            Product product = products.get(o.getProductId());
+            List<ProductImage> imgs = imagesByProduct.getOrDefault(o.getProductId(), List.of());
+            return OrderSummaryResponse.builder()
+                    .id(o.getId())
+                    .auctionId(o.getAuctionId())
+                    .productId(o.getProductId())
+                    .title(product != null ? product.getTitle() : null)
+                    .primaryImageUrl(resolvePrimaryImageUrl(imgs))
+                    .finalPrice(o.getFinalPrice())
+                    .status(o.getStatus())
+                    .buyer(toUserRef(users.get(o.getBuyerId()), o.getBuyerId()))
+                    .seller(toUserRef(users.get(o.getSellerId()), o.getSellerId()))
+                    .paymentDeadline(o.getPaymentDeadline())
+                    .confirmDeadline(o.getConfirmDeadline())
+                    .createdAt(o.getCreatedAt())
+                    .build();
+        });
     }
 
     @Override
     @Transactional(readOnly = true)
     public OrderDetailResponse getOrderById(CurrentUser currentUser, Long id) {
-        // Thứ tự kiểm tra: tồn tại -> quyền -> trạng thái
         Order order = orderRepository.findById(id)
-                .orElseThrow(() -> new AppException("NOT_FOUND", "Order not found with id: " + id, HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy đơn hàng"));
 
         orderAccessPolicy.requireViewer(order, currentUser);
 
@@ -148,281 +173,87 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional
     public OrderDetailResponse updateShippingInfo(CurrentUser currentUser, Long id, ShippingInfoRequest request) {
-        // Bước 1: Khóa Order bằng findByIdForUpdate là lệnh đầu tiên trong transaction
         Order order = orderRepository.findByIdForUpdate(id)
-                .orElseThrow(() -> new AppException("NOT_FOUND", "Order not found with id: " + id, HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy đơn hàng"));
 
-        // Bước 2: Kiểm tra quyền (chỉ buyer)
         orderAccessPolicy.requireBuyer(order, currentUser);
 
-        // Bước 3: Kiểm tra trạng thái
-        if (order.getStatus() == OrderStatus.CANCELLED) {
-            throw new AppException("ORDER_CANCELLED", "Order has been cancelled", HttpStatus.CONFLICT);
+        if (order.getStatus() != OrderStatus.PENDING_PAYMENT) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_STATUS_TRANSITION,
+                    "Chỉ được cập nhật thông tin giao hàng khi đơn đang chờ thanh toán"
+            );
         }
 
-        if (order.getStatus() == OrderStatus.PENDING_PAYMENT) {
-            // Hợp lệ
-        } else if (order.getStatus() == OrderStatus.PAID) {
-            // Chỉ cho phép khi Shipment chưa PICKED_UP (D-04)
-            Shipment shipment = shipmentRepository.findByOrderId(order.getId()).orElse(null);
-            if (shipment != null && shipment.getStatus() != ShipmentStatus.CREATED) {
-                throw new AppException("INVALID_STATUS_TRANSITION",
-                        "Cannot update shipping info after shipment is picked up", HttpStatus.CONFLICT);
-            }
-        } else {
-            throw new AppException("INVALID_STATUS_TRANSITION",
-                    "Cannot update shipping info when order is " + order.getStatus(), HttpStatus.CONFLICT);
-        }
-
-        order.setShippingAddress(request.getShippingAddress());
-        order.setPhoneNumber(request.getPhoneNumber());
+        order.setShippingAddress(request.getShippingAddress().trim());
+        order.setPhoneNumber(request.getPhoneNumber().trim());
         Order saved = orderRepository.save(order);
 
         return mapToOrderDetailResponse(saved, currentUser);
     }
 
     @Override
-    public void sendPaymentReminders() {
-        LocalDateTime now = LocalDateTime.now(clock);
+    @Transactional
+    public ShipOrderResponse shipOrder(CurrentUser currentUser, Long id, ShipOrderRequest request) {
+        Order order = orderRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy đơn hàng"));
 
-        List<Order> orders24h = orderRepository.findOrdersFor24hReminder(now.plusHours(24), now);
-        for (Order o : orders24h) {
-            try {
-                orderLifecycleSupport.sendReminder24h(o.getId(), now);
-            } catch (Exception ex) {
-                log.error("Failed to send 24h reminder for order {}", o.getId(), ex);
-            }
-        }
+        orderAccessPolicy.requireSeller(order, currentUser);
 
-        List<Order> orders2h = orderRepository.findOrdersFor2hReminder(now.plusHours(2), now);
-        for (Order o : orders2h) {
-            try {
-                orderLifecycleSupport.sendReminder2h(o.getId(), now);
-            } catch (Exception ex) {
-                log.error("Failed to send 2h reminder for order {}", o.getId(), ex);
-            }
-        }
-    }
+        String trackingCode = (request != null && request.getTrackingCode() != null && !request.getTrackingCode().isBlank())
+                ? request.getTrackingCode().trim()
+                : null;
 
-    @Override
-    public void expireOverdueOrders() {
-        LocalDateTime now = LocalDateTime.now(clock);
-        List<Order> overdueOrders = orderRepository.findByStatusAndPaymentDeadlineLessThanEqual(
-                OrderStatus.PENDING_PAYMENT, now
+        Instant now = Instant.now(clock);
+        order.markShipped(trackingCode, now, appProperties.getOrder().getConfirmDeadlineDays());
+        orderRepository.save(order);
+
+        notificationService.notify(
+                order.getBuyerId(),
+                NotificationType.ORDER_UPDATE,
+                NotificationTemplates.orderShippedTitle(order.getId()),
+                NotificationTemplates.orderShippedContent(order.getId(), order.getTrackingCode(), order.getConfirmDeadline()),
+                "ORDER",
+                order.getId()
         );
 
-        for (Order o : overdueOrders) {
-            try {
-                orderLifecycleSupport.expireOne(o.getId(), now);
-            } catch (Exception ex) {
-                log.error("Failed to expire order {}", o.getId(), ex);
-            }
-        }
-    }
-
-    private OrderResponse mapToOrderResponse(Order order, CurrentUser currentUser) {
-        String productTitle = null;
-        String productImageUrl = null;
-
-        if (productRepository != null) {
-            Product product = productRepository.findById(order.getProductId()).orElse(null);
-            if (product != null) {
-                productTitle = product.getTitle();
-            }
-        }
-
-        if (productImageRepository != null) {
-            ProductImage primaryImg = productImageRepository.findByProductIdAndIsPrimaryTrue(order.getProductId())
-                    .orElse(null);
-            if (primaryImg != null) {
-                productImageUrl = primaryImg.getImageUrl();
-            }
-        }
-
-        String viewerRole = determineViewerRole(order, currentUser);
-
-        return OrderResponse.builder()
+        return ShipOrderResponse.builder()
                 .id(order.getId())
-                .auctionId(order.getAuctionId())
-                .productId(order.getProductId())
-                .productTitle(productTitle)
-                .productImageUrl(productImageUrl)
-                .finalPrice(order.getFinalPrice())
-                .status(order.getStatus())
-                .viewerRole(viewerRole)
-                .paymentDeadline(order.getPaymentDeadline())
-                .createdAt(order.getCreatedAt())
-                .build();
-    }
-
-    private OrderDetailResponse mapToOrderDetailResponse(Order order, CurrentUser currentUser) {
-        String productTitle = null;
-        String productImageUrl = null;
-        String sellerName = null;
-        String buyerName = null;
-
-        if (productRepository != null) {
-            Product product = productRepository.findById(order.getProductId()).orElse(null);
-            if (product != null) {
-                productTitle = product.getTitle();
-            }
-        }
-
-        if (productImageRepository != null) {
-            ProductImage primaryImg = productImageRepository.findByProductIdAndIsPrimaryTrue(order.getProductId())
-                    .orElse(null);
-            if (primaryImg != null) {
-                productImageUrl = primaryImg.getImageUrl();
-            }
-        }
-
-        if (userRepository != null) {
-            userRepository.findById(order.getSellerId()).ifPresent(s -> {
-            });
-            User seller = userRepository.findById(order.getSellerId()).orElse(null);
-            if (seller != null) {
-                sellerName = MaskingUtils.maskName(seller.getFullName());
-            }
-            User buyer = userRepository.findById(order.getBuyerId()).orElse(null);
-            if (buyer != null) {
-                buyerName = MaskingUtils.maskName(buyer.getFullName());
-            }
-        }
-
-        OrderDetailResponse.PaymentSummaryDto latestPaymentDto = null;
-        if (paymentRepository != null) {
-            Payment latestPayment = paymentRepository.findTopByOrderIdOrderByAttemptNoDesc(order.getId()).orElse(null);
-            if (latestPayment != null) {
-                latestPaymentDto = OrderDetailResponse.PaymentSummaryDto.builder()
-                        .paymentId(latestPayment.getId())
-                        .attemptNo(latestPayment.getAttemptNo())
-                        .status(latestPayment.getStatus())
-                        .failureReason(latestPayment.getFailureReason())
-                        .build();
-            }
-        }
-
-        OrderDetailResponse.ShipmentSummaryDto shipmentDto = null;
-        Shipment shipment = null;
-        if (shipmentRepository != null) {
-            shipment = shipmentRepository.findByOrderId(order.getId()).orElse(null);
-            if (shipment != null) {
-                shipmentDto = OrderDetailResponse.ShipmentSummaryDto.builder()
-                        .id(shipment.getId())
-                        .trackingCode(shipment.getTrackingCode())
-                        .status(shipment.getStatus())
-                        .build();
-            }
-        }
-
-        boolean hasPendingComplaint = false;
-        if (reportRepository != null) {
-            hasPendingComplaint = reportRepository.existsByOrderIdAndReportTypeAndStatus(
-                    order.getId(), ReportType.COMPLAINT, ReportStatus.PENDING
-            );
-        }
-
-        String viewerRole = determineViewerRole(order, currentUser);
-        List<String> allowedActions = calculateAllowedActions(order, viewerRole, shipment, hasPendingComplaint);
-
-        return OrderDetailResponse.builder()
-                .id(order.getId())
-                .auctionId(order.getAuctionId())
-                .productId(order.getProductId())
-                .productTitle(productTitle)
-                .productImageUrl(productImageUrl)
-                .sellerId(order.getSellerId())
-                .sellerName(sellerName)
-                .buyerId(order.getBuyerId())
-                .buyerName(buyerName)
-                .finalPrice(order.getFinalPrice())
-                .status(order.getStatus())
-                .shippingAddress(order.getShippingAddress())
-                .phoneNumber(order.getPhoneNumber())
-                .paymentDeadline(order.getPaymentDeadline())
-                .paidAt(order.getPaidAt())
-                .deliveredAt(order.getDeliveredAt())
+                .orderStatus(order.getStatus())
+                .shippedAt(order.getShippedAt())
                 .confirmDeadline(order.getConfirmDeadline())
-                .completedAt(order.getCompletedAt())
-                .cancelledAt(order.getCancelledAt())
-                .cancelReason(order.getCancelReason())
-                .latestPayment(latestPaymentDto)
-                .shipment(shipmentDto)
-                .hasPendingComplaint(hasPendingComplaint)
-                .viewerRole(viewerRole)
-                .allowedActions(allowedActions)
+                .trackingCode(order.getTrackingCode())
                 .build();
-    }
-
-    private String determineViewerRole(Order order, CurrentUser currentUser) {
-        if (currentUser == null) return "BUYER";
-        if (currentUser.id().equals(order.getBuyerId())) {
-            return "BUYER";
-        }
-        if (currentUser.id().equals(order.getSellerId())) {
-            return "SELLER";
-        }
-        return "ADMIN";
     }
 
     @Override
     @Transactional
-    public com.omnibid.dto.order.OrderConfirmReceiptResponse confirmReceipt(CurrentUser currentUser, Long id) {
-        // REPEATABLE READ snapshot isolation: Phải khóa Order (SELECT ... FOR UPDATE)
-        // là lệnh đầu tiên trong transaction để không tạo snapshot cũ trước khi khóa.
-        Order order = orderRepository.findByIdForUpdate(id).orElseThrow(
-                () -> new AppException("NOT_FOUND", "Không tìm thấy đơn hàng", HttpStatus.NOT_FOUND)
-        );
+    public OrderConfirmReceiptResponse confirmReceipt(CurrentUser currentUser, Long id) {
+        Order order = orderRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy đơn hàng"));
 
-        if (!order.getBuyerId().equals(currentUser.id())) {
-            throw new AppException("FORBIDDEN", "Chỉ người mua mới được phép xác nhận nhận hàng", HttpStatus.FORBIDDEN);
-        }
+        orderAccessPolicy.requireBuyer(order, currentUser);
 
-        if (order.getStatus() == OrderStatus.CANCELLED) {
-            throw new AppException("ORDER_CANCELLED", "Đơn hàng đã bị hủy", HttpStatus.CONFLICT);
-        }
-
-        if (order.getStatus() == OrderStatus.COMPLETED) {
-            throw new AppException("INVALID_STATUS_TRANSITION", "Đơn hàng đã hoàn tất", HttpStatus.CONFLICT);
-        }
-
-        if (order.getStatus() != OrderStatus.SHIPPING) {
-            throw new AppException("INVALID_STATUS_TRANSITION", "Đơn hàng chưa ở trạng thái đang giao hàng", HttpStatus.CONFLICT);
-        }
-
-        Shipment shipment = shipmentRepository.findByOrderId(order.getId()).orElse(null);
-        if (shipment == null || shipment.getStatus() != ShipmentStatus.DELIVERED) {
-            throw new AppException("INVALID_STATUS_TRANSITION", "Vận đơn chưa ở trạng thái DELIVERED", HttpStatus.CONFLICT);
-        }
-
-        if (reportRepository.existsByOrderIdAndReportTypeAndStatus(order.getId(), ReportType.COMPLAINT, ReportStatus.PENDING)) {
-            throw new AppException("COMPLAINT_PENDING", "Đơn hàng đang có khiếu nại chờ xử lý", HttpStatus.CONFLICT);
-        }
-
-        LocalDateTime now = LocalDateTime.now(clock);
+        Instant now = Instant.now(clock);
         order.confirmReceived(now);
         orderRepository.save(order);
 
-        Product product = productRepository.findByIdForUpdate(order.getProductId())
-                .or(() -> productRepository.findById(order.getProductId()))
-                .orElse(null);
+        Product product = productRepository.findByIdForUpdate(order.getProductId()).orElse(null);
         if (product != null) {
-            product.setStatus(ProductStatus.SOLD);
+            product.markSold();
             productRepository.save(product);
         }
 
-        if (notificationService != null) {
-            notificationService.notify(
-                    order.getSellerId(),
-                    com.omnibid.enums.NotificationType.ORDER_UPDATE,
-                    com.omnibid.common.NotificationTemplates.orderReceiptConfirmedTitle(),
-                    com.omnibid.common.NotificationTemplates.orderReceiptConfirmedContent(order.getId()),
-                    "ORDER",
-                    order.getId()
-            );
-        }
+        notificationService.notify(
+                order.getSellerId(),
+                NotificationType.ORDER_UPDATE,
+                NotificationTemplates.orderReceiptConfirmedTitle(),
+                NotificationTemplates.orderReceiptConfirmedContent(order.getId()),
+                "ORDER",
+                order.getId()
+        );
 
-        return com.omnibid.dto.order.OrderConfirmReceiptResponse.builder()
+        return OrderConfirmReceiptResponse.builder()
                 .id(order.getId())
                 .orderStatus(order.getStatus())
                 .productStatus(product != null ? product.getStatus() : ProductStatus.SOLD)
@@ -430,87 +261,97 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
-    public void autoCompleteOrders() {
-        LocalDateTime now = LocalDateTime.now(clock);
-        List<Order> overdueOrders = orderRepository.findByStatusAndConfirmDeadlineLessThanEqual(OrderStatus.SHIPPING, now);
-        for (Order o : overdueOrders) {
-            try {
-                orderLifecycleSupport.autoCompleteOne(o.getId(), now);
-            } catch (Exception ex) {
-                log.error("Failed to auto-complete order id={}", o.getId(), ex);
-            }
-        }
-    }
+    public void expireOverdueOrders() {
+        Instant now = Instant.now(clock);
+        int batchSize = Math.max(1, appProperties.getScheduler().getBatchSize());
+        List<Long> overdueOrderIds = orderRepository.findIdsByStatusAndPaymentDeadlineLessThanEqual(
+                OrderStatus.PENDING_PAYMENT, now, org.springframework.data.domain.PageRequest.of(0, batchSize)
+        );
 
-    private List<String> calculateAllowedActions(Order order, String viewerRole, Shipment shipment, boolean hasPendingComplaint) {
-        List<String> actions = new ArrayList<>();
-        if ("BUYER".equals(viewerRole)) {
-            if (order.getStatus() == OrderStatus.PENDING_PAYMENT) {
-                actions.add("PAY");
-                actions.add("UPDATE_SHIPPING_INFO");
-            } else if (order.getStatus() == OrderStatus.PAID) {
-                if (shipment == null || shipment.getStatus() == ShipmentStatus.CREATED) {
-                    actions.add("UPDATE_SHIPPING_INFO");
-                }
-                if (!hasPendingComplaint) {
-                    actions.add("COMPLAIN");
-                }
-            } else if (order.getStatus() == OrderStatus.SHIPPING) {
-                if (shipment != null && shipment.getStatus() == ShipmentStatus.DELIVERED) {
-                    if (!hasPendingComplaint) {
-                        actions.add("CONFIRM_RECEIPT");
-                        actions.add("COMPLAIN");
-                    }
-                } else if (!hasPendingComplaint) {
-                    actions.add("COMPLAIN");
-                }
-            }
-        } else if ("SELLER".equals(viewerRole)) {
-            if (order.getStatus() == OrderStatus.PAID || order.getStatus() == OrderStatus.SHIPPING) {
-                actions.add("UPDATE_SHIPMENT");
+        for (Long orderId : overdueOrderIds) {
+            try {
+                orderLifecycleSupport.expireOne(orderId, now);
+            } catch (Exception ex) {
+                log.error("Failed to expire order {}", orderId, ex);
             }
         }
-        return actions;
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public com.omnibid.dto.order.OrderUserSummaryResponse getOrderSummary(CurrentUser currentUser) {
-        Long userId = currentUser.id();
-
-        var buyerSummary = buildRoleSummary(orderRepository.countByBuyerIdGroupByStatus(userId));
-        var sellerSummary = buildRoleSummary(orderRepository.countBySellerIdGroupByStatus(userId));
-
-        return new com.omnibid.dto.order.OrderUserSummaryResponse(buyerSummary, sellerSummary);
-    }
-
-    private com.omnibid.dto.order.OrderUserSummaryResponse.RoleSummary buildRoleSummary(List<Object[]> rows) {
-        long total = 0;
-        long pending = 0;
-        long paid = 0;
-        long shipping = 0;
-        long completed = 0;
-        long cancelled = 0;
-        long expired = 0;
-
-        for (Object[] row : rows) {
-            if (row != null && row.length >= 2 && row[0] != null) {
-                OrderStatus status = (OrderStatus) row[0];
-                long count = ((Number) row[1]).longValue();
-                total += count;
-                switch (status) {
-                    case PENDING_PAYMENT -> pending = count;
-                    case PAID -> paid = count;
-                    case SHIPPING -> shipping = count;
-                    case COMPLETED -> completed = count;
-                    case CANCELLED -> cancelled = count;
-                    case EXPIRED -> expired = count;
-                }
+    public void autoCompleteOrders() {
+        Instant now = Instant.now(clock);
+        int batchSize = Math.max(1, appProperties.getScheduler().getBatchSize());
+        List<Long> overdueOrderIds = orderRepository.findIdsByStatusAndConfirmDeadlineLessThanEqual(
+                OrderStatus.SHIPPING, now, org.springframework.data.domain.PageRequest.of(0, batchSize)
+        );
+        for (Long orderId : overdueOrderIds) {
+            try {
+                orderLifecycleSupport.autoCompleteOne(orderId, now);
+            } catch (Exception ex) {
+                log.error("Failed to auto-complete order id={}", orderId, ex);
             }
         }
+    }
 
-        return new com.omnibid.dto.order.OrderUserSummaryResponse.RoleSummary(
-                total, pending, paid, shipping, completed, cancelled, expired
-        );
+    private String resolvePrimaryImageUrl(List<ProductImage> images) {
+        if (images == null || images.isEmpty()) {
+            return null;
+        }
+        return images.stream()
+                .filter(img -> Boolean.TRUE.equals(img.getIsPrimary()))
+                .map(ProductImage::getImageUrl)
+                .findFirst()
+                .orElse(images.get(0).getImageUrl());
+    }
+
+    private UserRef toUserRef(User user, Long fallbackId) {
+        if (fallbackId == null) {
+            return null;
+        }
+        return new UserRef(fallbackId, user != null ? user.getFullName() : null);
+    }
+
+    private OrderDetailResponse mapToOrderDetailResponse(Order order, CurrentUser currentUser) {
+        Product product = productRepository.findById(order.getProductId()).orElse(null);
+        String primaryImageUrl = productImageRepository.findByProductIdAndIsPrimaryTrue(order.getProductId())
+                .map(ProductImage::getImageUrl)
+                .orElse(null);
+
+        UserRef buyer = toUserRef(order.getBuyerId());
+        UserRef seller = toUserRef(order.getSellerId());
+        String viewerRole = currentUser.id().equals(order.getBuyerId()) ? "BUYER" : "SELLER";
+
+        return OrderDetailResponse.builder()
+                .id(order.getId())
+                .auctionId(order.getAuctionId())
+                .productId(order.getProductId())
+                .title(product != null ? product.getTitle() : null)
+                .primaryImageUrl(primaryImageUrl)
+                .finalPrice(order.getFinalPrice())
+                .status(order.getStatus())
+                .buyer(buyer)
+                .seller(seller)
+                .paymentDeadline(order.getPaymentDeadline())
+                .confirmDeadline(order.getConfirmDeadline())
+                .createdAt(order.getCreatedAt())
+                .shippingAddress(order.getShippingAddress())
+                .phoneNumber(order.getPhoneNumber())
+                .trackingCode(order.getTrackingCode())
+                .paidAt(order.getPaidAt())
+                .shippedAt(order.getShippedAt())
+                .completedAt(order.getCompletedAt())
+                .cancelledAt(order.getCancelledAt())
+                .cancelReason(order.getCancelReason())
+                .productStatus(product != null ? product.getStatus() : null)
+                .viewerRole(viewerRole)
+                .build();
+    }
+
+    private UserRef toUserRef(Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        String fullName = userRepository.findById(userId).map(User::getFullName).orElse(null);
+        return new UserRef(userId, fullName);
     }
 }

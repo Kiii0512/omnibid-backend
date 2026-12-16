@@ -1,10 +1,8 @@
 package com.omnibid.listener;
 
-import com.omnibid.dto.notification.NotificationResponse;
-import com.omnibid.entity.Notification;
-import com.omnibid.event.NotificationCreated;
-import com.omnibid.repository.NotificationRepository;
-import com.omnibid.service.WebSocketPublisher;
+import com.omnibid.event.NotificationRequested;
+import com.omnibid.service.NotificationRealtimePublisher;
+import com.omnibid.service.impl.NotificationPersistenceService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -16,22 +14,25 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @RequiredArgsConstructor
 public class NotificationPushListener {
 
-    private final WebSocketPublisher webSocketPublisher;
-    private final NotificationRepository notificationRepository;
+    private final NotificationPersistenceService persistenceService;
+    private final NotificationRealtimePublisher realtimePublisher;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void onNotificationCreated(NotificationCreated event) {
+    public void onNotificationRequested(NotificationRequested event) {
+        if (event == null || event.userId() == null) {
+            return;
+        }
+        NotificationPersistenceService.PersistedNotification persisted;
         try {
-            Notification notification = notificationRepository.findById(event.id()).orElse(null);
-            if (notification == null) {
-                log.warn("Notification not found for push: id={}", event.id());
-                return;
-            }
-            long unreadCount = notificationRepository.countByUserIdAndIsReadFalse(event.userId());
-            NotificationResponse payload = NotificationResponse.from(notification, unreadCount);
-            webSocketPublisher.publishToUser(event.userId(), payload);
+            persisted = persistenceService.persistIfEligible(event);
         } catch (Exception ex) {
-            log.warn("Push failed for notification {}: {}", event.id(), ex.getMessage(), ex);
+            log.warn("Lưu thông báo sau COMMIT thất bại cho userId={} type={}: {}",
+                    event.userId(), event.type(), ex.getMessage(), ex);
+            return;
+        }
+
+        if (persisted != null) {
+            realtimePublisher.publishToUser(persisted.recipientUsername(), persisted.response());
         }
     }
 }

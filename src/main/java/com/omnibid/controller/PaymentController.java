@@ -1,54 +1,52 @@
 package com.omnibid.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
+import com.omnibid.common.PageResponse;
 import com.omnibid.dto.payment.PaymentHistoryResponse;
 import com.omnibid.dto.payment.PaymentRequest;
-import com.omnibid.dto.payment.PaymentResponse;
-import com.omnibid.enums.PaymentStatus;
+import com.omnibid.dto.payment.PaymentResultResponse;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.security.CustomUserDetails;
 import com.omnibid.service.PaymentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-
+@Tag(name = "Payments", description = "Thanh toán mô phỏng có Idempotency-Key")
 @RestController
 @RequestMapping("/api/v1/orders/{orderId}/payments")
 @RequiredArgsConstructor
+@PreAuthorize("hasRole('USER')")
 public class PaymentController {
 
     private final PaymentService paymentService;
 
     @PostMapping
-    public ResponseEntity<ApiResponse<PaymentResponse>> pay(
+    @Operation(summary = "Thanh toán mô phỏng cho đơn PENDING_PAYMENT", description = "Bắt buộc header Idempotency-Key (UUID). Gửi lặp cùng khóa trả lại kết quả cũ.")
+    public ApiResponse<PaymentResultResponse> pay(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long orderId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody PaymentRequest request) {
-
+            @Valid @RequestBody PaymentRequest request
+    ) {
         CurrentUser currentUser = CurrentUser.of(userDetails);
-        PaymentResponse response = paymentService.pay(currentUser, orderId, idempotencyKey, request);
-
-        if (response.getStatus() == PaymentStatus.PENDING) {
-            return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.success(response));
-        }
-
-        return ResponseEntity.ok(ApiResponse.success(response));
+        return ApiResponse.ok(paymentService.pay(currentUser, orderId, idempotencyKey, request));
     }
 
     @GetMapping
-    public ResponseEntity<ApiResponse<List<PaymentHistoryResponse>>> getPayments(
+    public ApiResponse<PageResponse<PaymentHistoryResponse>> getPayments(
             @AuthenticationPrincipal CustomUserDetails userDetails,
-            @PathVariable Long orderId) {
-
+            @PathVariable Long orderId,
+            @PageableDefault(size = 10, sort = "attemptNo", direction = Sort.Direction.DESC) Pageable pageable
+    ) {
         CurrentUser currentUser = CurrentUser.of(userDetails);
-        List<PaymentHistoryResponse> list = paymentService.getPaymentsByOrder(currentUser, orderId);
-
-        return ResponseEntity.ok(ApiResponse.success(list));
+        return ApiResponse.ok(paymentService.getPaymentsByOrder(currentUser, orderId, pageable));
     }
 }

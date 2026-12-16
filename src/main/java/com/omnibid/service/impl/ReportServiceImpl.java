@@ -1,109 +1,113 @@
 package com.omnibid.service.impl;
 
-import com.omnibid.common.AppException;
+import com.omnibid.common.BusinessException;
+import com.omnibid.common.ErrorCode;
 import com.omnibid.common.NotificationTemplates;
 import com.omnibid.common.PageResponse;
-import com.omnibid.dto.report.*;
-import com.omnibid.entity.*;
-import com.omnibid.enums.*;
-import com.omnibid.repository.*;
+import com.omnibid.common.SortWhitelist;
+import com.omnibid.dto.report.AdminReportDetailResponse;
+import com.omnibid.dto.report.AdminReportItemResponse;
+import com.omnibid.dto.report.ReportRequest;
+import com.omnibid.dto.report.ReportResolveRequest;
+import com.omnibid.dto.report.ReportResponse;
+import com.omnibid.dto.report.ReportTargetSummary;
+import com.omnibid.dto.user.UserRef;
+import com.omnibid.entity.Auction;
+import com.omnibid.entity.Order;
+import com.omnibid.entity.Product;
+import com.omnibid.entity.Report;
+import com.omnibid.entity.User;
+import com.omnibid.enums.AuctionStatus;
+import com.omnibid.enums.NotificationType;
+import com.omnibid.enums.ReportDecision;
+import com.omnibid.enums.ReportStatus;
+import com.omnibid.enums.ReportTargetType;
+import com.omnibid.repository.AuctionRepository;
+import com.omnibid.repository.OrderRepository;
+import com.omnibid.repository.ProductRepository;
+import com.omnibid.repository.ReportRepository;
+import com.omnibid.repository.UserRepository;
 import com.omnibid.security.CurrentUser;
-import com.omnibid.service.AdminService;
-import com.omnibid.service.AuditService;
 import com.omnibid.service.NotificationService;
 import com.omnibid.service.ReportService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.http.HttpStatus;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.time.LocalDateTime;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ReportServiceImpl implements ReportService {
 
+    private static final Set<String> ALLOWED_SORT_PROPERTIES = Set.of("createdAt", "id", "status", "resolvedAt");
+
     private final ReportRepository reportRepository;
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final AuctionRepository auctionRepository;
-    private final ShipmentRepository shipmentRepository;
-    private final PaymentRepository paymentRepository;
-    private final AdminService adminService;
-    private final AuditService auditService;
     private final NotificationService notificationService;
     private final Clock clock;
 
     @Override
     @Transactional
     public ReportResponse createReport(CurrentUser currentUser, ReportRequest request) {
-        if (request.reason() == null || request.reason().trim().length() < 10) {
-            throw new AppException("VALIDATION_ERROR", "Reason must be at least 10 characters", HttpStatus.BAD_REQUEST);
+        if (request.reason() == null || request.reason().trim().isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Lý do báo cáo không được để trống");
         }
-
-        if (request.reportType() == ReportType.COMPLAINT) {
-            return createComplaintReport(currentUser, request);
+        String trimmedReason = request.reason().trim();
+        if (trimmedReason.length() > 1000) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Lý do báo cáo tối đa 1000 ký tự");
         }
-
-        User reporter = userRepository.findById(currentUser.id())
-                .orElseThrow(() -> new AppException("NOT_FOUND", "User not found", HttpStatus.NOT_FOUND));
-        if (reporter.getStatus() == UserStatus.BANNED) {
-            throw new AppException("ACCOUNT_BANNED", "Account is banned", HttpStatus.FORBIDDEN);
-        }
-
-        if (request.reportType() == ReportType.VIOLATION) {
-            return createViolationReport(currentUser, request);
-        } else {
-            throw new AppException("VALIDATION_ERROR", "Unsupported report type: " + request.reportType(), HttpStatus.BAD_REQUEST);
-        }
-    }
-
-    private ReportResponse createViolationReport(CurrentUser currentUser, ReportRequest request) {
-        if (request.reportedUserId() == null && request.reportedProductId() == null) {
-            throw new AppException("VALIDATION_ERROR", "Either reportedUserId or reportedProductId is required", HttpStatus.BAD_REQUEST);
-        }
-
-        if (request.reportedUserId() != null) {
-            if (request.reportedUserId().equals(currentUser.id())) {
-                throw new AppException("VALIDATION_ERROR", "Cannot report self", HttpStatus.BAD_REQUEST);
-            }
-            if (!userRepository.existsById(request.reportedUserId())) {
-                throw new AppException("NOT_FOUND", "Reported user not found", HttpStatus.NOT_FOUND);
-            }
+        if (request.reportedProductId() == null && request.reportedUserId() == null && request.reportedOrderId() == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Phải chọn ít nhất một đối tượng báo cáo (sản phẩm, người dùng hoặc đơn hàng)");
         }
 
         if (request.reportedProductId() != null) {
             Product product = productRepository.findById(request.reportedProductId())
-                    .orElseThrow(() -> new AppException("NOT_FOUND", "Reported product not found", HttpStatus.NOT_FOUND));
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy sản phẩm #" + request.reportedProductId()));
             if (product.getSellerId().equals(currentUser.id())) {
-                throw new AppException("VALIDATION_ERROR", "Cannot report own product", HttpStatus.BAD_REQUEST);
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không thể tự báo cáo sản phẩm của chính mình");
+            }
+        }
+        if (request.reportedUserId() != null) {
+            if (request.reportedUserId().equals(currentUser.id())) {
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không thể tự báo cáo chính mình");
+            }
+            if (!userRepository.existsById(request.reportedUserId())) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy người dùng #" + request.reportedUserId());
+            }
+        }
+        if (request.reportedOrderId() != null) {
+            Order order = orderRepository.findById(request.reportedOrderId())
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy đơn hàng #" + request.reportedOrderId()));
+            if (!order.getBuyerId().equals(currentUser.id()) && !order.getSellerId().equals(currentUser.id())) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "Bạn không phải là bên tham gia đơn hàng này");
             }
         }
 
-        if (request.reportedProductId() != null
-                && reportRepository.existsByReporterIdAndReportedProductIdAndStatus(currentUser.id(), request.reportedProductId(), ReportStatus.PENDING)) {
-            throw new AppException("DUPLICATE_PENDING_REPORT", "A pending report already exists for this product", HttpStatus.CONFLICT);
-        }
-
-        if (request.reportedUserId() != null
-                && reportRepository.existsByReporterIdAndReportedUserIdAndStatus(currentUser.id(), request.reportedUserId(), ReportStatus.PENDING)) {
-            throw new AppException("DUPLICATE_PENDING_REPORT", "A pending report already exists for this user", HttpStatus.CONFLICT);
-        }
-
         Report report = Report.builder()
                 .reporterId(currentUser.id())
-                .reportType(ReportType.VIOLATION)
-                .reportedUserId(request.reportedUserId())
                 .reportedProductId(request.reportedProductId())
-                .reason(request.reason().trim())
+                .reportedUserId(request.reportedUserId())
+                .reportedOrderId(request.reportedOrderId())
+                .reason(trimmedReason)
                 .status(ReportStatus.PENDING)
                 .build();
 
@@ -111,72 +115,6 @@ public class ReportServiceImpl implements ReportService {
 
         return new ReportResponse(
                 report.getId(),
-                report.getReportType(),
-                null,
-                report.getReportedUserId(),
-                report.getReportedProductId(),
-                report.getReason(),
-                report.getStatus(),
-                report.getCreatedAt()
-        );
-    }
-
-    private ReportResponse createComplaintReport(CurrentUser currentUser, ReportRequest request) {
-        if (request.orderId() == null) {
-            throw new AppException("VALIDATION_ERROR", "orderId is required for complaint", HttpStatus.BAD_REQUEST);
-        }
-
-        // Lock hierarchy: L4 Order - lock Order first before non-locking reads to preserve REPEATABLE READ snapshot
-        Order order = orderRepository.findByIdForUpdate(request.orderId())
-                .orElseThrow(() -> new AppException("NOT_FOUND", "Order not found", HttpStatus.NOT_FOUND));
-
-        User reporter = userRepository.findById(currentUser.id())
-                .orElseThrow(() -> new AppException("NOT_FOUND", "User not found", HttpStatus.NOT_FOUND));
-        if (reporter.getStatus() == UserStatus.BANNED) {
-            throw new AppException("ACCOUNT_BANNED", "Account is banned", HttpStatus.FORBIDDEN);
-        }
-
-        if (!order.getBuyerId().equals(currentUser.id())) {
-            throw new AppException("FORBIDDEN", "Only buyer can file complaint", HttpStatus.FORBIDDEN);
-        }
-
-        if (order.getStatus() != OrderStatus.PAID && order.getStatus() != OrderStatus.SHIPPING) {
-            throw new AppException("COMPLAINT_WINDOW_CLOSED",
-                    "Complaint window is closed for order in status: " + order.getStatus(), HttpStatus.CONFLICT);
-        }
-
-        LocalDateTime now = LocalDateTime.now(clock);
-        if (order.getConfirmDeadline() != null && !order.getConfirmDeadline().isAfter(now)) {
-            throw new AppException("COMPLAINT_WINDOW_CLOSED", "Complaint deadline has expired", HttpStatus.CONFLICT);
-        }
-
-        if (reportRepository.existsByReporterIdAndOrderIdAndStatus(currentUser.id(), order.getId(), ReportStatus.PENDING)) {
-            throw new AppException("DUPLICATE_PENDING_REPORT", "A pending complaint already exists for this order", HttpStatus.CONFLICT);
-        }
-
-        Report report = Report.builder()
-                .reporterId(currentUser.id())
-                .reportType(ReportType.COMPLAINT)
-                .orderId(order.getId())
-                .reason(request.reason().trim())
-                .status(ReportStatus.PENDING)
-                .build();
-
-        report = reportRepository.save(report);
-
-        // Notify seller (N-15)
-        notificationService.notify(order.getSellerId(), NotificationType.ORDER_UPDATE,
-                NotificationTemplates.orderComplaintSubmittedTitle(order.getId()),
-                NotificationTemplates.orderComplaintSubmittedContent(order.getId()),
-                "ORDER", order.getId());
-
-        return new ReportResponse(
-                report.getId(),
-                report.getReportType(),
-                report.getOrderId(),
-                null,
-                null,
-                report.getReason(),
                 report.getStatus(),
                 report.getCreatedAt()
         );
@@ -184,175 +122,257 @@ public class ReportServiceImpl implements ReportService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<ReportDetailResponse> getAdminReports(CurrentUser admin, ReportStatus status, ReportType reportType, Pageable pageable) {
-        if (!admin.isAdmin()) {
-            throw new AppException("FORBIDDEN", "Admin required", HttpStatus.FORBIDDEN);
+    public PageResponse<AdminReportItemResponse> getAdminReports(
+            CurrentUser admin, ReportStatus status, ReportTargetType targetType, Pageable pageable) {
+        requireAdmin(admin);
+        SortWhitelist.validate(pageable, ALLOWED_SORT_PROPERTIES);
+        Pageable effective = normalizePageable(pageable);
+
+        String targetTypeStr = targetType != null ? targetType.name() : null;
+        Page<Report> page = reportRepository.findAdminReports(status, targetTypeStr, effective);
+        List<Report> reports = page.getContent();
+        if (reports.isEmpty()) {
+            return PageResponse.from(page, r -> null);
         }
 
-        Page<Report> page = reportRepository.findAdminReports(status, reportType, pageable);
+        Set<Long> userIds = new HashSet<>();
+        Set<Long> productIds = new HashSet<>();
+        Set<Long> orderIds = new HashSet<>();
+        for (Report r : reports) {
+            if (r.getReporterId() != null) userIds.add(r.getReporterId());
+            if (r.getReportedUserId() != null) userIds.add(r.getReportedUserId());
+            if (r.getReportedProductId() != null) productIds.add(r.getReportedProductId());
+            if (r.getReportedOrderId() != null) orderIds.add(r.getReportedOrderId());
+        }
+
+        Map<Long, User> users = userIds.isEmpty()
+                ? Map.of()
+                : userRepository.findAllById(userIds).stream()
+                        .collect(Collectors.toMap(User::getId, Function.identity(), (a, b) -> a));
+        Map<Long, Product> products = productIds.isEmpty()
+                ? Map.of()
+                : productRepository.findAllById(productIds).stream()
+                        .collect(Collectors.toMap(Product::getId, Function.identity(), (a, b) -> a));
+        Map<Long, Auction> activeAuctionByProduct = new HashMap<>();
+        if (!productIds.isEmpty()) {
+            for (Auction auc : auctionRepository.findByProductIdInAndStatusIn(
+                    productIds, List.of(AuctionStatus.SCHEDULED, AuctionStatus.ACTIVE))) {
+                activeAuctionByProduct.putIfAbsent(auc.getProductId(), auc);
+            }
+        }
+        Map<Long, Order> orders = orderIds.isEmpty()
+                ? Map.of()
+                : orderRepository.findAllById(orderIds).stream()
+                        .collect(Collectors.toMap(Order::getId, Function.identity(), (a, b) -> a));
 
         return PageResponse.from(page, r -> {
-            ReportDetailResponse.ReporterSummary reporterSummary = userRepository.findById(r.getReporterId())
-                    .map(u -> new ReportDetailResponse.ReporterSummary(u.getId(), u.getFullName()))
-                    .orElse(null);
+            User reporter = users.get(r.getReporterId());
+            UserRef reporterRef = reporter != null ? new UserRef(reporter.getId(), reporter.getFullName()) : null;
 
-            ReportDetailResponse.ReportedUserSummary reportedUserSummary = r.getReportedUserId() != null
-                    ? userRepository.findById(r.getReportedUserId())
-                    .map(u -> new ReportDetailResponse.ReportedUserSummary(u.getId(), u.getFullName(), u.getStatus().name()))
-                    .orElse(null)
-                    : null;
-
-            ReportDetailResponse.ReportedProductSummary reportedProductSummary = null;
+            ReportTargetSummary.ProductTarget productTarget = null;
             if (r.getReportedProductId() != null) {
-                Product p = productRepository.findById(r.getReportedProductId()).orElse(null);
-                if (p != null) {
-                    Long activeAuctionId = auctionRepository.findFirstByProductIdAndStatusIn(
-                            p.getId(), List.of(AuctionStatus.SCHEDULED, AuctionStatus.ACTIVE)
-                    ).map(Auction::getId).orElse(null);
-
-                    reportedProductSummary = new ReportDetailResponse.ReportedProductSummary(
-                            p.getId(), p.getTitle(), p.getStatus().name(), activeAuctionId
+                Product product = products.get(r.getReportedProductId());
+                if (product != null) {
+                    Auction activeAuction = activeAuctionByProduct.get(product.getId());
+                    productTarget = new ReportTargetSummary.ProductTarget(
+                            product.getId(),
+                            product.getTitle(),
+                            product.getStatus(),
+                            product.getSellerId(),
+                            activeAuction != null ? toActiveAuctionRef(activeAuction) : null
                     );
                 }
             }
 
-            ReportDetailResponse.ReportOrderSummary orderSummary = null;
-            if (r.getOrderId() != null) {
-                Order o = orderRepository.findById(r.getOrderId()).orElse(null);
-                if (o != null) {
-                    String shipmentStatus = shipmentRepository.findByOrderId(o.getId())
-                            .map(s -> s.getStatus().name()).orElse(null);
-                    String paymentStatus = paymentRepository.findByOrderIdOrderByAttemptNoDesc(o.getId())
-                            .stream().findFirst().map(pay -> pay.getStatus().name()).orElse(null);
-
-                    orderSummary = new ReportDetailResponse.ReportOrderSummary(
-                            o.getId(), o.getStatus(), shipmentStatus, paymentStatus
+            ReportTargetSummary.UserTarget userTarget = null;
+            if (r.getReportedUserId() != null) {
+                User reportedUser = users.get(r.getReportedUserId());
+                if (reportedUser != null) {
+                    userTarget = new ReportTargetSummary.UserTarget(
+                            reportedUser.getId(),
+                            reportedUser.getFullName(),
+                            reportedUser.getEmail(),
+                            reportedUser.getRole(),
+                            reportedUser.getStatus()
                     );
                 }
             }
 
-            return new ReportDetailResponse(
+            ReportTargetSummary.OrderTarget orderTarget = null;
+            if (r.getReportedOrderId() != null) {
+                Order reportedOrder = orders.get(r.getReportedOrderId());
+                if (reportedOrder != null) {
+                    orderTarget = new ReportTargetSummary.OrderTarget(
+                            reportedOrder.getId(),
+                            reportedOrder.getStatus(),
+                            reportedOrder.getBuyerId(),
+                            reportedOrder.getSellerId(),
+                            reportedOrder.getAuctionId()
+                    );
+                }
+            }
+
+            return new AdminReportItemResponse(
                     r.getId(),
-                    r.getReportType(),
-                    reporterSummary,
-                    reportedUserSummary,
-                    reportedProductSummary,
-                    orderSummary,
+                    reporterRef,
+                    new ReportTargetSummary(productTarget, userTarget, orderTarget),
                     r.getReason(),
                     r.getStatus(),
-                    r.getAction(),
-                    r.getAdminNote(),
-                    r.getResolvedBy(),
-                    r.getResolvedAt(),
                     r.getCreatedAt()
             );
         });
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public AdminReportDetailResponse getAdminReportById(CurrentUser admin, Long reportId) {
+        requireAdmin(admin);
+        Report report = reportRepository.findById(reportId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy báo cáo #" + reportId));
+        return toAdminReportDetail(report);
+    }
+
+    @Override
     @Transactional
-    public ReportResolveResponse resolveReport(CurrentUser admin, Long reportId, ReportResolveRequest request) {
-        if (!admin.isAdmin()) {
-            throw new AppException("FORBIDDEN", "Admin required", HttpStatus.FORBIDDEN);
+    public AdminReportDetailResponse resolveReport(CurrentUser admin, Long reportId, ReportResolveRequest request) {
+        requireAdmin(admin);
+
+        if (request.decision() == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Quyết định xử lý không được để trống");
         }
-
-        // Lock hierarchy: L0 Report
-        Report report = reportRepository.findByIdForUpdate(reportId)
-                .orElseThrow(() -> new AppException("NOT_FOUND", "Report not found", HttpStatus.NOT_FOUND));
-
-        if (report.getStatus() != ReportStatus.PENDING) {
-            throw new AppException("INVALID_STATUS_TRANSITION",
-                    "Report has already been resolved or rejected", HttpStatus.CONFLICT);
+        if (request.note() == null || request.note().trim().isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Ghi chú xử lý không được để trống");
         }
-
-        if (request.note() == null || request.note().trim().length() < 5) {
-            throw new AppException("VALIDATION_ERROR", "Note must be at least 5 characters", HttpStatus.BAD_REQUEST);
-        }
-
         String note = request.note().trim();
-        ReportAction action = request.action();
 
-        if (action == ReportAction.NONE) {
-            report.setStatus(ReportStatus.REJECTED);
-            report.setAction(ReportAction.NONE);
-            report.setResolvedBy(admin.id());
-            report.setResolvedAt(LocalDateTime.now(clock));
-            report.setAdminNote(note);
-            report = reportRepository.save(report);
+        Report report = reportRepository.findByIdForUpdate(reportId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy báo cáo #" + reportId));
 
-            auditService.log(admin.id(), "REPORT_REJECT", "REPORT", report.getId(), note);
-
-            notificationService.notify(report.getReporterId(), NotificationType.REPORT_RESOLVED,
-                    NotificationTemplates.reportResolvedTitle(report.getId(), "Bác bỏ"),
-                    NotificationTemplates.reportResolvedContent(report.getId(), note),
-                    "REPORT", report.getId());
-
-            return new ReportResolveResponse(report.getId(), report.getStatus(), report.getAction(),
-                    report.getResolvedBy(), report.getResolvedAt(), Map.of());
+        Instant now = Instant.now(clock);
+        if (request.decision() == ReportDecision.RESOLVED) {
+            report.resolve(note, admin.id(), now);
+        } else {
+            report.reject(note, admin.id(), now);
         }
 
-        // Validate action suitability before execution
-        if (report.getReportType() == ReportType.VIOLATION) {
-            if (action != ReportAction.BAN_USER && action != ReportAction.HIDE_PRODUCT && action != ReportAction.CANCEL_AUCTION) {
-                throw new AppException("VALIDATION_ERROR", "Invalid action for VIOLATION: " + action, HttpStatus.BAD_REQUEST);
-            }
-            if (action == ReportAction.BAN_USER && report.getReportedUserId() == null) {
-                throw new AppException("VALIDATION_ERROR", "Reported user is required for BAN_USER", HttpStatus.BAD_REQUEST);
-            }
-            if (action == ReportAction.HIDE_PRODUCT && report.getReportedProductId() == null) {
-                throw new AppException("VALIDATION_ERROR", "Reported product is required for HIDE_PRODUCT", HttpStatus.BAD_REQUEST);
-            }
-            if (action == ReportAction.CANCEL_AUCTION) {
-                if (report.getReportedProductId() == null) {
-                    throw new AppException("VALIDATION_ERROR", "Reported product is required for CANCEL_AUCTION", HttpStatus.BAD_REQUEST);
-                }
-                boolean hasOpenAuction = auctionRepository.findFirstByProductIdAndStatusIn(
-                        report.getReportedProductId(), List.of(AuctionStatus.SCHEDULED, AuctionStatus.ACTIVE)
-                ).isPresent();
-                if (!hasOpenAuction) {
-                    throw new AppException("INVALID_STATUS_TRANSITION", "Product has no open auction to cancel", HttpStatus.CONFLICT);
-                }
-            }
-        } else if (report.getReportType() == ReportType.COMPLAINT) {
-            if (action != ReportAction.COMPLETE_ORDER && action != ReportAction.CANCEL_ORDER) {
-                throw new AppException("VALIDATION_ERROR", "Invalid action for COMPLAINT: " + action, HttpStatus.BAD_REQUEST);
-            }
-            if (report.getOrderId() == null) {
-                throw new AppException("VALIDATION_ERROR", "Order is required for COMPLAINT", HttpStatus.BAD_REQUEST);
-            }
-        }
-
-        // Execute sub-action FIRST (UT-RPT-14: if sub-action fails, report stays PENDING)
-        Map<String, Object> effects = switch (action) {
-            case BAN_USER -> adminService.banUser(report.getReportedUserId(), note, admin.id());
-            case HIDE_PRODUCT -> adminService.hideProduct(report.getReportedProductId(), note, admin.id());
-            case CANCEL_AUCTION -> {
-                Auction openAuction = auctionRepository.findFirstByProductIdAndStatusIn(
-                        report.getReportedProductId(), List.of(AuctionStatus.SCHEDULED, AuctionStatus.ACTIVE)
-                ).orElseThrow(() -> new AppException("INVALID_STATUS_TRANSITION", "Product has no open auction to cancel", HttpStatus.CONFLICT));
-                yield adminService.cancelAuction(openAuction.getId(), note, admin.id());
-            }
-            case COMPLETE_ORDER -> adminService.completeOrder(report.getOrderId(), note, admin.id());
-            case CANCEL_ORDER -> adminService.cancelOrder(report.getOrderId(), note, admin.id());
-            default -> throw new AppException("VALIDATION_ERROR", "Unsupported action: " + action, HttpStatus.BAD_REQUEST);
-        };
-
-        // Update Report state after sub-action succeeds
-        report.setStatus(ReportStatus.RESOLVED);
-        report.setAction(action);
-        report.setResolvedBy(admin.id());
-        report.setResolvedAt(LocalDateTime.now(clock));
-        report.setAdminNote(note);
         report = reportRepository.save(report);
+        log.info("Admin {} action=REPORT_{} target=REPORT:{} note={}", admin.id(), report.getStatus(), report.getId(), note);
 
-        auditService.log(admin.id(), "REPORT_RESOLVE", "REPORT", report.getId(), note);
-
-        notificationService.notify(report.getReporterId(), NotificationType.REPORT_RESOLVED,
-                NotificationTemplates.reportResolvedTitle(report.getId(), "Chấp nhận"),
+        notificationService.notify(
+                report.getReporterId(),
+                NotificationType.REPORT_RESOLVED,
+                NotificationTemplates.reportResolvedTitle(report.getId(), report.getStatus()),
                 NotificationTemplates.reportResolvedContent(report.getId(), note),
-                "REPORT", report.getId());
+                "REPORT",
+                report.getId()
+        );
 
-        return new ReportResolveResponse(report.getId(), report.getStatus(), report.getAction(),
-                report.getResolvedBy(), report.getResolvedAt(), effects);
+        return toAdminReportDetail(report);
+    }
+
+    private void requireAdmin(CurrentUser user) {
+        if (user == null || !user.isAdmin()) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Yêu cầu quyền quản trị viên");
+        }
+    }
+
+    private Pageable normalizePageable(Pageable pageable) {
+        int page = Math.max(0, pageable.getPageNumber());
+        int size = Math.min(Math.max(1, pageable.getPageSize()), 100);
+        Sort sort = pageable.getSort().isSorted()
+                ? pageable.getSort()
+                : Sort.by(Sort.Direction.DESC, "createdAt");
+        return PageRequest.of(page, size, sort);
+    }
+
+    private AdminReportItemResponse toAdminReportItem(Report report) {
+        return new AdminReportItemResponse(
+                report.getId(),
+                loadUserRef(report.getReporterId()),
+                buildTargetSummary(report),
+                report.getReason(),
+                report.getStatus(),
+                report.getCreatedAt()
+        );
+    }
+
+    private AdminReportDetailResponse toAdminReportDetail(Report report) {
+        return new AdminReportDetailResponse(
+                report.getId(),
+                loadUserRef(report.getReporterId()),
+                buildTargetSummary(report),
+                report.getReason(),
+                report.getStatus(),
+                report.getCreatedAt(),
+                report.getAdminNote(),
+                report.getResolvedBy() != null ? loadUserRef(report.getResolvedBy()) : null,
+                report.getResolvedAt()
+        );
+    }
+
+    private UserRef loadUserRef(Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        return userRepository.findById(userId)
+                .map(u -> new UserRef(u.getId(), u.getFullName()))
+                .orElse(null);
+    }
+
+    private ReportTargetSummary buildTargetSummary(Report report) {
+        ReportTargetSummary.ProductTarget productTarget = null;
+        if (report.getReportedProductId() != null) {
+            Product product = productRepository.findById(report.getReportedProductId()).orElse(null);
+            if (product != null) {
+                ReportTargetSummary.ActiveAuctionRef activeAuction = auctionRepository
+                        .findFirstByProductIdAndStatusIn(product.getId(), List.of(AuctionStatus.SCHEDULED, AuctionStatus.ACTIVE))
+                        .map(this::toActiveAuctionRef)
+                        .orElse(null);
+
+                productTarget = new ReportTargetSummary.ProductTarget(
+                        product.getId(),
+                        product.getTitle(),
+                        product.getStatus(),
+                        product.getSellerId(),
+                        activeAuction
+                );
+            }
+        }
+
+        ReportTargetSummary.UserTarget userTarget = null;
+        if (report.getReportedUserId() != null) {
+            userTarget = userRepository.findById(report.getReportedUserId())
+                    .map(u -> new ReportTargetSummary.UserTarget(
+                            u.getId(),
+                            u.getFullName(),
+                            u.getEmail(),
+                            u.getRole(),
+                            u.getStatus()
+                    ))
+                    .orElse(null);
+        }
+
+        ReportTargetSummary.OrderTarget orderTarget = null;
+        if (report.getReportedOrderId() != null) {
+            orderTarget = orderRepository.findById(report.getReportedOrderId())
+                    .map(o -> new ReportTargetSummary.OrderTarget(
+                            o.getId(),
+                            o.getStatus(),
+                            o.getBuyerId(),
+                            o.getSellerId(),
+                            o.getAuctionId()
+                    ))
+                    .orElse(null);
+        }
+
+        return new ReportTargetSummary(productTarget, userTarget, orderTarget);
+    }
+
+    private ReportTargetSummary.ActiveAuctionRef toActiveAuctionRef(Auction auction) {
+        return new ReportTargetSummary.ActiveAuctionRef(
+                auction.getId(),
+                auction.getStatus(),
+                auction.getBidCount()
+        );
     }
 }

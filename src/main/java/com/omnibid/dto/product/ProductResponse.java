@@ -3,21 +3,23 @@ package com.omnibid.dto.product;
 import com.omnibid.enums.ProductCondition;
 import com.omnibid.enums.ProductStatus;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 
 public record ProductResponse(
         Long id,
-        Long sellerId,
-        String sellerName,
-        Long categoryId,
-        String categoryName,
         String title,
         String description,
+        Long categoryId,
+        String categoryName,
         ProductCondition condition,
         ProductStatus status,
+        String primaryImageUrl,
+        int imageCount,
+        Long activeAuctionId,
+        boolean everAuctioned,
         List<ProductImageResponse> images,
-        LocalDateTime createdAt,
-        LocalDateTime updatedAt
-) {}
-
+        Instant createdAt,
+        Instant updatedAt
+) {
+}

@@ -3,16 +3,18 @@ package com.omnibid.repository;
 import com.omnibid.entity.Order;
 import com.omnibid.enums.OrderStatus;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -21,16 +23,26 @@ import java.util.Optional;
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "5000"))
     @Query("SELECT o FROM Order o WHERE o.id = :id")
     Optional<Order> findByIdForUpdate(@Param("id") Long id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "5000"))
+    @Query("SELECT o FROM Order o WHERE o.id IN :ids ORDER BY o.id ASC")
+    List<Order> findAllByIdInForUpdateOrderByIdAsc(@Param("ids") List<Long> ids);
+
     Optional<Order> findByAuctionId(Long auctionId);
+
+    List<Order> findByAuctionIdIn(Collection<Long> auctionIds);
 
     List<Order> findByBuyerId(Long buyerId);
 
     List<Order> findByProductId(Long productId);
 
     List<Order> findByProductIdAndStatusIn(Long productId, Collection<OrderStatus> statuses);
+
+    boolean existsByProductIdAndStatusIn(Long productId, Collection<OrderStatus> statuses);
 
     @Query("SELECT o FROM Order o WHERE o.status = com.omnibid.enums.OrderStatus.PENDING_PAYMENT AND (o.buyerId = :userId OR o.sellerId = :userId) ORDER BY o.id ASC")
     List<Order> findUnpaidOrdersByUser(@Param("userId") Long userId);
@@ -47,26 +59,29 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("SELECT o FROM Order o WHERE (:status IS NULL OR o.status = :status)")
     Page<Order> findAllByStatus(@Param("status") OrderStatus status, Pageable pageable);
 
-    List<Order> findByStatusAndPaymentDeadlineLessThanEqual(OrderStatus status, LocalDateTime now);
+    @Query("SELECT o.id FROM Order o WHERE o.status = :status AND o.paymentDeadline <= :now ORDER BY o.paymentDeadline ASC, o.id ASC")
+    List<Long> findIdsByStatusAndPaymentDeadlineLessThanEqual(@Param("status") OrderStatus status, @Param("now") Instant now, Pageable pageable);
 
-    @Query("SELECT o FROM Order o WHERE o.status = 'PENDING_PAYMENT' AND o.reminder24hSentAt IS NULL AND o.paymentDeadline <= :threshold24h AND o.paymentDeadline > :now")
-    List<Order> findOrdersFor24hReminder(@Param("threshold24h") LocalDateTime threshold24h, @Param("now") LocalDateTime now);
-
-    @Query("SELECT o FROM Order o WHERE o.status = 'PENDING_PAYMENT' AND o.reminder2hSentAt IS NULL AND o.paymentDeadline <= :threshold2h AND o.paymentDeadline > :now")
-    List<Order> findOrdersFor2hReminder(@Param("threshold2h") LocalDateTime threshold2h, @Param("now") LocalDateTime now);
-
-    List<Order> findByStatusAndConfirmDeadlineLessThanEqual(OrderStatus status, LocalDateTime now);
+    @Query("SELECT o.id FROM Order o WHERE o.status = :status AND o.confirmDeadline <= :now ORDER BY o.confirmDeadline ASC, o.id ASC")
+    List<Long> findIdsByStatusAndConfirmDeadlineLessThanEqual(@Param("status") OrderStatus status, @Param("now") Instant now, Pageable pageable);
 
     long countByStatus(OrderStatus status);
 
-    @Query("SELECT o.status, COUNT(o) FROM Order o WHERE o.buyerId = :buyerId GROUP BY o.status")
-    List<Object[]> countByBuyerIdGroupByStatus(@Param("buyerId") Long buyerId);
+    @Query("SELECT o.id FROM Order o WHERE o.status = com.omnibid.enums.OrderStatus.PENDING_PAYMENT AND (o.buyerId = :userId OR o.sellerId = :userId) ORDER BY o.id ASC")
+    List<Long> findUnpaidOrderIdsByUserOrderByIdAsc(@Param("userId") Long userId);
 
-    @Query("SELECT o.status, COUNT(o) FROM Order o WHERE o.sellerId = :sellerId GROUP BY o.status")
-    List<Object[]> countBySellerIdGroupByStatus(@Param("sellerId") Long sellerId);
+    @Query("SELECT o.id FROM Order o WHERE o.productId = :productId AND o.status IN :statuses ORDER BY o.id ASC")
+    List<Long> findIdsByProductIdAndStatusInOrderByIdAsc(@Param("productId") Long productId,
+                                                         @Param("statuses") Collection<OrderStatus> statuses);
+
+    @Query("SELECT o.status, COUNT(o) FROM Order o GROUP BY o.status")
+    List<Object[]> countGroupedByStatus();
+
+    @Query("SELECT COALESCE(SUM(o.finalPrice), 0) FROM Order o WHERE o.status = com.omnibid.enums.OrderStatus.COMPLETED")
+    BigDecimal sumCompletedOrderValue();
 
     @Query("SELECT COALESCE(SUM(o.finalPrice), 0) FROM Order o WHERE o.status = com.omnibid.enums.OrderStatus.COMPLETED AND o.completedAt >= :from AND o.completedAt <= :to")
-    BigDecimal sumCompletedRevenue(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+    BigDecimal sumCompletedRevenue(@Param("from") Instant from, @Param("to") Instant to);
 
     @Query("""
         SELECT o FROM Order o
@@ -79,7 +94,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     Page<Order> findAdminOrders(@Param("status") OrderStatus status,
                                 @Param("buyerId") Long buyerId,
                                 @Param("sellerId") Long sellerId,
-                                @Param("from") LocalDateTime from,
-                                @Param("to") LocalDateTime to,
+                                @Param("from") Instant from,
+                                @Param("to") Instant to,
                                 Pageable pageable);
 }

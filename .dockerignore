@@ -1,0 +1,16 @@
+.git
+.gitignore
+.github
+.idea
+.vscode
+.agents
+docs
+target
+build
+*.log
+.env
+.env.*
+src/main/resources/application-local.properties
+README.md
+docker-compose.yml
+Dockerfile

@@ -1,21 +1,29 @@
 package com.omnibid.service.impl;
 
-import com.omnibid.common.AppException;
-import com.omnibid.dto.storage.StorageUploadResult;
+import com.omnibid.common.AfterCommitExecutor;
+import com.omnibid.common.BusinessException;
+import com.omnibid.common.ErrorCode;
+import com.omnibid.common.ImageValidator;
+import com.omnibid.dto.storage.StoredImage;
+import com.omnibid.dto.user.AvatarResponse;
 import com.omnibid.dto.user.ChangePasswordRequest;
 import com.omnibid.dto.user.UpdateProfileRequest;
 import com.omnibid.dto.user.UserProfileResponse;
 import com.omnibid.entity.User;
 import com.omnibid.repository.UserRepository;
-import com.omnibid.service.StorageService;
+import com.omnibid.security.RefreshTokenService;
+import com.omnibid.service.ImageStorageService;
 import com.omnibid.service.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
+
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -24,7 +32,14 @@ public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
-    private final StorageService storageService;
+    private final ImageValidator imageValidator;
+    private final ImageStorageService imageStorageService;
+    private final AfterCommitExecutor afterCommitExecutor;
+    private final TransactionTemplate transactionTemplate;
+    private final RefreshTokenService refreshTokenService;
+
+    @Value("${cloudinary.folder:omnibid}")
+    private String cloudinaryFolder = "omnibid";
 
     @Override
     @Transactional(readOnly = true)
@@ -38,32 +53,52 @@ public class UserServiceImpl implements UserService {
     public UserProfileResponse updateProfile(Long userId, UpdateProfileRequest request) {
         User user = getUser(userId);
 
-        if (request.fullName() != null && !request.fullName().isBlank()) {
-            user.setFullName(request.fullName().trim());
-        }
-        if (request.phoneNumber() != null) {
-            user.setPhoneNumber(request.phoneNumber().isBlank() ? null : request.phoneNumber().trim());
-        }
-        if (request.address() != null) {
-            user.setAddress(request.address().isBlank() ? null : request.address().trim());
-        }
-        if (request.avatarUrl() != null) {
-            user.setAvatarUrl(request.avatarUrl().isBlank() ? null : request.avatarUrl().trim());
-        }
+        String newFullName = (request.fullName() != null && !request.fullName().isBlank())
+                ? request.fullName().trim()
+                : user.getFullName();
+        String newPhoneNumber = request.phoneNumber() != null
+                ? (request.phoneNumber().isBlank() ? null : request.phoneNumber().trim())
+                : user.getPhoneNumber();
+        String newAddress = request.address() != null
+                ? (request.address().isBlank() ? null : request.address().trim())
+                : user.getAddress();
 
-        User updated = userRepository.save(user);
-        return mapToProfile(updated);
+        userRepository.updateProfileFields(userId, newFullName, newPhoneNumber, newAddress);
+
+        return new UserProfileResponse(
+                user.getId(),
+                newFullName,
+                user.getEmail(),
+                newPhoneNumber,
+                user.getAvatarUrl(),
+                newAddress,
+                user.getRole(),
+                user.getStatus(),
+                user.getCreatedAt()
+        );
     }
 
     @Override
-    @Transactional
-    public UserProfileResponse updateAvatar(Long userId, MultipartFile file) {
-        User user = getUser(userId);
-        StorageUploadResult uploadResult = storageService.upload(file, "avatars/" + userId);
-        user.setAvatarUrl(uploadResult.url());
+    public AvatarResponse updateAvatar(Long userId, MultipartFile file) {
+        ImageValidator.ValidatedImage validated = imageValidator.validate(file);
+        String folder = normalizeBaseFolder() + "/avatars";
+        StoredImage uploaded = imageStorageService.upload(validated.bytes(), folder);
 
-        User updated = userRepository.save(user);
-        return mapToProfile(updated);
+        try {
+            return transactionTemplate.execute(status -> {
+                User user = getUser(userId);
+                String oldPublicId = user.getAvatarPublicId();
+                userRepository.updateAvatarFields(userId, uploaded.url(), uploaded.publicId());
+
+                if (oldPublicId != null && !oldPublicId.isBlank() && !oldPublicId.equals(uploaded.publicId())) {
+                    afterCommitExecutor.runAfterCommit(() -> imageStorageService.delete(oldPublicId));
+                }
+                return new AvatarResponse(uploaded.url());
+            });
+        } catch (RuntimeException ex) {
+            imageStorageService.delete(uploaded.publicId());
+            throw ex;
+        }
     }
 
     @Override
@@ -72,20 +107,45 @@ public class UserServiceImpl implements UserService {
         User user = getUser(userId);
 
         if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
-            throw new AppException("INVALID_PASSWORD", "Mật khẩu hiện tại không chính xác", HttpStatus.BAD_REQUEST);
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_ERROR,
+                    "Mật khẩu hiện tại không chính xác",
+                    Map.of("fields", Map.of("currentPassword", "Mật khẩu hiện tại không chính xác"))
+            );
+        }
+
+        if (!request.newPassword().equals(request.confirmPassword())) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_ERROR,
+                    "Mật khẩu xác nhận không khớp",
+                    Map.of("fields", Map.of("confirmPassword", "Mật khẩu xác nhận không khớp"))
+            );
         }
 
         if (request.currentPassword().equals(request.newPassword())) {
-            throw new AppException("VALIDATION_ERROR", "Mật khẩu mới không được trùng với mật khẩu cũ", HttpStatus.BAD_REQUEST);
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_ERROR,
+                    "Mật khẩu mới không được trùng với mật khẩu hiện tại",
+                    Map.of("fields", Map.of("newPassword", "Mật khẩu mới không được trùng với mật khẩu hiện tại"))
+            );
         }
 
-        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
-        userRepository.save(user);
+        userRepository.updatePasswordAndIncrementTokenVersion(userId, passwordEncoder.encode(request.newPassword()));
+        refreshTokenService.revokeAllForUser(userId);
+    }
+
+    private String normalizeBaseFolder() {
+        if (cloudinaryFolder == null || cloudinaryFolder.isBlank()) {
+            return "omnibid";
+        }
+        return cloudinaryFolder.endsWith("/")
+                ? cloudinaryFolder.substring(0, cloudinaryFolder.length() - 1)
+                : cloudinaryFolder.trim();
     }
 
     private User getUser(Long userId) {
         return userRepository.findById(userId)
-                .orElseThrow(() -> new AppException("NOT_FOUND", "User not found with id: " + userId, HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy người dùng"));
     }
 
     private UserProfileResponse mapToProfile(User user) {
@@ -102,4 +162,3 @@ public class UserServiceImpl implements UserService {
         );
     }
 }
-

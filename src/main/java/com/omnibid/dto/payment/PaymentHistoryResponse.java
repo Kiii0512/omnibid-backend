@@ -8,20 +8,19 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
 public class PaymentHistoryResponse {
-    private Long paymentId;
+    private Long id;
     private Integer attemptNo;
-    private PaymentMethod method;
     private BigDecimal amount;
+    private PaymentMethod method;
     private PaymentStatus status;
-    private String transactionRef;
     private String failureReason;
-    private LocalDateTime paidAt;
-    private LocalDateTime createdAt;
+    private Instant createdAt;
+    private Instant paidAt;
 }

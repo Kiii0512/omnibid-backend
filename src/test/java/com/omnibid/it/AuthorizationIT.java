@@ -1,18 +1,15 @@
 package com.omnibid.it;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.omnibid.entity.Order;
-import com.omnibid.entity.Shipment;
 import com.omnibid.entity.User;
+import com.omnibid.enums.NotificationType;
 import com.omnibid.enums.UserRole;
 import com.omnibid.enums.UserStatus;
-import com.omnibid.repository.ShipmentRepository;
 import com.omnibid.repository.UserRepository;
 import com.omnibid.security.JwtTokenProvider;
 import com.omnibid.service.NotificationService;
-import com.omnibid.enums.NotificationType;
 import com.omnibid.support.BaseIT;
+import com.omnibid.support.Seed;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
@@ -23,12 +20,18 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.security.Key;
+import java.time.Duration;
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+
+import org.springframework.http.HttpHeaders;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -36,9 +39,6 @@ public class AuthorizationIT extends BaseIT {
 
     @Autowired
     private UserRepository userRepository;
-
-    @Autowired
-    private ShipmentRepository shipmentRepository;
 
     @Autowired
     private NotificationService notificationService;
@@ -49,7 +49,7 @@ public class AuthorizationIT extends BaseIT {
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
     @Value("${jwt.secret}")
     private String jwtSecret;
@@ -57,23 +57,21 @@ public class AuthorizationIT extends BaseIT {
     @Test
     @DisplayName("INT-AUT-01 Không token / token sai / token hết hạn gọi GET /orders -> 401 UNAUTHORIZED")
     void testUnauthenticatedRequests() {
-        // 1. Không token
         ResponseEntity<String> noTokenRes = api.anonymous().get("/orders");
         assertThat(noTokenRes.getStatusCode().value()).isEqualTo(401);
         assertThat(noTokenRes.getBody()).contains("UNAUTHORIZED");
 
-        // 2. Token sai định dạng / sai chữ ký
         ResponseEntity<String> badTokenRes = api.asToken("invalid.bearer.token").get("/orders");
         assertThat(badTokenRes.getStatusCode().value()).isEqualTo(401);
         assertThat(badTokenRes.getBody()).contains("UNAUTHORIZED");
 
-        // 3. Token hết hạn
         Key key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
-        Date now = new Date();
-        Date past = new Date(now.getTime() - 3600_000); // hết hạn 1 tiếng trước
+        Date now = Date.from(mutableClock.instant());
+        Date past = new Date(now.getTime() - 3600_000);
         String expiredToken = Jwts.builder()
-                .setSubject(buyer.getEmail())
-                .claim("role", "ROLE_USER")
+                .setSubject(String.valueOf(buyer.getId()))
+                .claim("role", "USER")
+                .claim("ver", buyer.getTokenVersion())
                 .setIssuedAt(new Date(now.getTime() - 7200_000))
                 .setExpiration(past)
                 .signWith(key, SignatureAlgorithm.HS256)
@@ -85,153 +83,235 @@ public class AuthorizationIT extends BaseIT {
     }
 
     @Test
-    @DisplayName("INT-AUT-02 GET /orders/{id} và /shipment bởi BUYER, SELLER, ADMIN, OTHER")
-    void testOrderAndShipmentAccessPermissions() {
-        Order order = seed.orderPaid(buyer, seller);
-        Shipment shipment = shipmentRepository.findByOrderId(order.getId()).orElseThrow();
+    @DisplayName("INT-AUT-01b Đăng xuất và đổi mật khẩu vô hiệu hóa JWT cũ (401 UNAUTHORIZED)")
+    void testLogoutAndChangePasswordInvalidateOldToken() {
+        String token1 = jwtTokenProvider.generateToken(buyer.getId(), buyer.getRole(), buyer.getTokenVersion());
+        assertThat(api.asToken(token1).get("/users/me").getStatusCode().value()).isEqualTo(200);
 
-        // BUYER: 200, 200
-        ResponseEntity<String> buyerOrderRes = api.as(buyer).get("/orders/" + order.getId());
-        assertThat(buyerOrderRes.getStatusCode().value()).isEqualTo(200);
-        ResponseEntity<String> buyerShipmentRes = api.as(buyer).get("/orders/" + order.getId() + "/shipment");
-        assertThat(buyerShipmentRes.getStatusCode().value()).isEqualTo(200);
+        // Đăng xuất -> token1 thành 401
+        ResponseEntity<String> logoutRes = api.asToken(token1).post("/auth/logout", null);
+        assertThat(logoutRes.getStatusCode().value()).isEqualTo(200);
+        assertThat(api.asToken(token1).get("/users/me").getStatusCode().value()).isEqualTo(401);
 
-        // SELLER: 200, 200
-        ResponseEntity<String> sellerOrderRes = api.as(seller).get("/orders/" + order.getId());
-        assertThat(sellerOrderRes.getStatusCode().value()).isEqualTo(200);
-        ResponseEntity<String> sellerShipmentRes = api.as(seller).get("/orders/" + order.getId() + "/shipment");
-        assertThat(sellerShipmentRes.getStatusCode().value()).isEqualTo(200);
+        // Đăng nhập lại để lấy token mới
+        ResponseEntity<String> loginRes = api.anonymous().post("/auth/login", Map.of(
+                "email", buyer.getEmail(),
+                "password", Seed.DEFAULT_PASSWORD
+        ));
+        assertThat(loginRes.getStatusCode().value()).isEqualTo(200);
+        String token2 = jsonMapper.readTree(loginRes.getBody()).path("data").path("accessToken").asText();
 
-        // ADMIN: 200, 200
-        ResponseEntity<String> adminOrderRes = api.as(admin).get("/orders/" + order.getId());
-        assertThat(adminOrderRes.getStatusCode().value()).isEqualTo(200);
-        ResponseEntity<String> adminShipmentRes = api.as(admin).get("/orders/" + order.getId() + "/shipment");
-        assertThat(adminShipmentRes.getStatusCode().value()).isEqualTo(200);
-
-        // OTHER: 403, 403
-        ResponseEntity<String> otherOrderRes = api.as(other).get("/orders/" + order.getId());
-        assertThat(otherOrderRes.getStatusCode().value()).isEqualTo(403);
-        ResponseEntity<String> otherShipmentRes = api.as(other).get("/orders/" + order.getId() + "/shipment");
-        assertThat(otherShipmentRes.getStatusCode().value()).isEqualTo(403);
+        // Đổi mật khẩu -> token2 thành 401
+        ResponseEntity<String> changePwRes = api.asToken(token2).patch("/users/me/password", Map.of(
+                "currentPassword", Seed.DEFAULT_PASSWORD,
+                "newPassword", "NewPassword456",
+                "confirmPassword", "NewPassword456"
+        ));
+        assertThat(changePwRes.getStatusCode().value()).isEqualTo(200);
+        assertThat(api.asToken(token2).get("/users/me").getStatusCode().value()).isEqualTo(401);
     }
 
     @Test
-    @DisplayName("INT-AUT-03 GET /orders của OTHER khi hệ thống có đơn của người khác: không thấy đơn của họ")
-    void testListOrdersIsolation() throws Exception {
+    @DisplayName("INT-AUT-01c 5 lần đăng nhập sai -> lần 6 trả 429 kể cả đúng mật khẩu; sau 15 phút đăng nhập lại được")
+    void testLoginRateLimitAndRecoveryAfter15Minutes() {
+        for (int i = 0; i < 5; i++) {
+            ResponseEntity<String> fail = api.anonymous().post("/auth/login", Map.of(
+                    "email", buyer.getEmail(),
+                    "password", "WrongPass123"
+            ));
+            assertThat(fail.getStatusCode().value()).isEqualTo(401);
+        }
+
+        // Lần 6 kể cả đúng mật khẩu -> 429
+        ResponseEntity<String> blocked = api.anonymous().post("/auth/login", Map.of(
+                "email", buyer.getEmail(),
+                "password", Seed.DEFAULT_PASSWORD
+        ));
+        assertThat(blocked.getStatusCode().value()).isEqualTo(429);
+        assertThat(blocked.getBody()).contains("TOO_MANY_REQUESTS");
+
+        // Sau 15 phút -> đăng nhập thành công
+        mutableClock.advance(Duration.ofMinutes(15).plusSeconds(1));
+        ResponseEntity<String> ok = api.anonymous().post("/auth/login", Map.of(
+                "email", buyer.getEmail(),
+                "password", Seed.DEFAULT_PASSWORD
+        ));
+        assertThat(ok.getStatusCode().value()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("INT-AUT-01d Refresh token HttpOnly cookie: login -> rotate -> reuse detection -> expired -> logout -> CSRF")
+    void testRefreshTokenCookieRotationReuseLogoutAndCsrf() {
+        // 1. Login sets HttpOnly cookie and does NOT expose refreshToken in body
+        ResponseEntity<String> loginRes = api.anonymous().post("/auth/login", Map.of(
+                "email", buyer.getEmail(),
+                "password", Seed.DEFAULT_PASSWORD
+        ));
+        assertThat(loginRes.getStatusCode().value()).isEqualTo(200);
+        assertThat(loginRes.getBody()).doesNotContain("refreshToken");
+
+        String setCookie1 = loginRes.getHeaders().getFirst(HttpHeaders.SET_COOKIE);
+        assertThat(setCookie1).isNotNull();
+        assertThat(setCookie1).contains("omnibid_refresh_token=");
+        assertThat(setCookie1).contains("HttpOnly");
+        assertThat(setCookie1).contains("Path=/api/v1/auth");
+        assertThat(setCookie1).contains("SameSite=Lax");
+        String cookiePair1 = setCookie1.split(";", 2)[0];
+
+        // 2. Cross-origin CSRF attempts on /auth/refresh -> 403 (blocked by CorsFilter on Origin and validateOrigin on Referer)
+        ResponseEntity<String> csrfOriginRes = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair1,
+                HttpHeaders.ORIGIN, "https://evil.example"
+        ));
+        assertThat(csrfOriginRes.getStatusCode().value()).isEqualTo(403);
+
+        ResponseEntity<String> csrfRefererRes = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair1,
+                HttpHeaders.REFERER, "https://evil.example/steal"
+        ));
+        assertThat(csrfRefererRes.getStatusCode().value()).isEqualTo(403);
+        assertThat(csrfRefererRes.getBody()).contains("FORBIDDEN");
+
+        // 3. Valid refresh rotates cookie and returns new accessToken
+        ResponseEntity<String> refreshRes = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair1,
+                HttpHeaders.ORIGIN, "http://localhost:3000"
+        ));
+        assertThat(refreshRes.getStatusCode().value()).isEqualTo(200);
+        assertThat(refreshRes.getBody()).doesNotContain("refreshToken");
+        String newAccessToken = jsonMapper.readTree(refreshRes.getBody()).path("data").path("accessToken").asText();
+        assertThat(newAccessToken).isNotBlank();
+        assertThat(api.asToken(newAccessToken).get("/users/me").getStatusCode().value()).isEqualTo(200);
+
+        String setCookie2 = refreshRes.getHeaders().getFirst(HttpHeaders.SET_COOKIE);
+        assertThat(setCookie2).isNotNull().contains("HttpOnly");
+        String cookiePair2 = setCookie2.split(";", 2)[0];
+        assertThat(cookiePair2).isNotEqualTo(cookiePair1);
+
+        // 4. Reusing old cookiePair1 -> 401 AND revokes entire family (so cookiePair2 also fails!)
+        ResponseEntity<String> reuseRes = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair1
+        ));
+        assertThat(reuseRes.getStatusCode().value()).isEqualTo(401);
+
+        ResponseEntity<String> familyRevokedRes = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair2
+        ));
+        assertThat(familyRevokedRes.getStatusCode().value()).isEqualTo(401);
+
+        // 5. Login again, then logout revokes refresh token and clears cookie
+        ResponseEntity<String> loginRes2 = api.anonymous().post("/auth/login", Map.of(
+                "email", buyer.getEmail(),
+                "password", Seed.DEFAULT_PASSWORD
+        ));
+        String accessToken2 = jsonMapper.readTree(loginRes2.getBody()).path("data").path("accessToken").asText();
+        String cookiePair3 = loginRes2.getHeaders().getFirst(HttpHeaders.SET_COOKIE).split(";", 2)[0];
+
+        ResponseEntity<String> logoutRes = api.asToken(accessToken2).post("/auth/logout", null);
+        assertThat(logoutRes.getStatusCode().value()).isEqualTo(200);
+        List<String> logoutCookies = logoutRes.getHeaders().get(HttpHeaders.SET_COOKIE);
+        assertThat(logoutCookies).isNotNull();
+        assertThat(logoutCookies.get(0)).contains("Max-Age=0");
+
+        ResponseEntity<String> afterLogoutRefresh = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair3
+        ));
+        assertThat(afterLogoutRefresh.getStatusCode().value()).isEqualTo(401);
+
+        // 6. Expired refresh token -> 401
+        ResponseEntity<String> loginRes3 = api.anonymous().post("/auth/login", Map.of(
+                "email", buyer.getEmail(),
+                "password", Seed.DEFAULT_PASSWORD
+        ));
+        String cookiePair4 = loginRes3.getHeaders().getFirst(HttpHeaders.SET_COOKIE).split(";", 2)[0];
+        mutableClock.advance(Duration.ofDays(8));
+
+        ResponseEntity<String> expiredRefresh = api.anonymous().post("/auth/refresh", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair4
+        ));
+        assertThat(expiredRefresh.getStatusCode().value()).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("INT-AUT-02 GET /orders/{id} bởi BUYER, SELLER (200), ADMIN (403), OTHER (403)")
+    void testOrderAccessPermissions() {
+        Order order = seed.orderPaid(buyer, seller);
+
+        assertThat(api.as(buyer).get("/orders/" + order.getId()).getStatusCode().value()).isEqualTo(200);
+        assertThat(api.as(seller).get("/orders/" + order.getId()).getStatusCode().value()).isEqualTo(200);
+        assertThat(api.as(admin).get("/orders/" + order.getId()).getStatusCode().value()).isEqualTo(403);
+        assertThat(api.as(other).get("/orders/" + order.getId()).getStatusCode().value()).isEqualTo(403);
+        // Admin xem qua /admin/orders/{id} -> 200
+        assertThat(api.as(admin).get("/admin/orders/" + order.getId()).getStatusCode().value()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("INT-AUT-03 GET /orders của OTHER không thấy đơn người khác")
+    void testListOrdersIsolation() {
         seed.orderPendingPayment(buyer, seller);
 
         ResponseEntity<String> res = api.as(other).get("/orders");
         assertThat(res.getStatusCode().value()).isEqualTo(200);
 
-        JsonNode root = objectMapper.readTree(res.getBody());
-        JsonNode content = root.path("data").path("content");
+        JsonNode content = jsonMapper.readTree(res.getBody()).path("data").path("content");
         assertThat(content.isArray()).isTrue();
         assertThat(content.size()).isEqualTo(0);
     }
 
     @Test
-    @DisplayName("INT-AUT-04 POST /orders/{id}/payments bởi SELLER, ADMIN, OTHER; GET .../payments bởi SELLER")
+    @DisplayName("INT-AUT-04 POST/GET /orders/{id}/payments bởi SELLER, ADMIN, OTHER -> 403")
     void testPaymentAccessPermissions() {
         Order order = seed.orderPendingPayment(buyer, seller);
         Map<String, Object> body = Map.of("method", "MOCK_CARD");
-        Map<String, String> headers = Map.of("Idempotency-Key", "KEY-" + UUID.randomUUID());
+        Map<String, String> headers = Map.of("Idempotency-Key", UUID.randomUUID().toString());
 
-        // SELLER gọi POST: 403
-        ResponseEntity<String> sPostRes = api.as(seller).post("/orders/" + order.getId() + "/payments", body, headers);
-        assertThat(sPostRes.getStatusCode().value()).isEqualTo(403);
-
-        // ADMIN gọi POST: 403
-        ResponseEntity<String> aPostRes = api.as(admin).post("/orders/" + order.getId() + "/payments", body, headers);
-        assertThat(aPostRes.getStatusCode().value()).isEqualTo(403);
-
-        // OTHER gọi POST: 403
-        ResponseEntity<String> oPostRes = api.as(other).post("/orders/" + order.getId() + "/payments", body, headers);
-        assertThat(oPostRes.getStatusCode().value()).isEqualTo(403);
-
-        // SELLER gọi GET /payments: 403
-        ResponseEntity<String> sGetRes = api.as(seller).get("/orders/" + order.getId() + "/payments");
-        assertThat(sGetRes.getStatusCode().value()).isEqualTo(403);
+        assertThat(api.as(seller).post("/orders/" + order.getId() + "/payments", body, headers).getStatusCode().value()).isEqualTo(403);
+        assertThat(api.as(admin).post("/orders/" + order.getId() + "/payments", body, headers).getStatusCode().value()).isEqualTo(403);
+        assertThat(api.as(other).post("/orders/" + order.getId() + "/payments", body, headers).getStatusCode().value()).isEqualTo(403);
+        assertThat(api.as(seller).get("/orders/" + order.getId() + "/payments").getStatusCode().value()).isEqualTo(403);
     }
 
     @Test
-    @DisplayName("INT-AUT-05 User bị khóa dùng token cũ gọi GET /orders, POST /bids, POST /payments -> 403 ACCOUNT_BANNED")
-    void testBannedUserBlocked() {
+    @DisplayName("INT-AUT-05 User BANNED với token còn hạn -> 403 ACCOUNT_BANNED ở cả endpoint bảo vệ và Public")
+    void testBannedUserBlockedEverywhere() {
         User bannedUser = seed.createUser("banned-user@omnibid.com", "Banned Guy", UserRole.USER, UserStatus.ACTIVE);
-        String token = jwtTokenProvider.generateToken(bannedUser.getEmail(), "ROLE_USER");
+        String token = jwtTokenProvider.generateToken(bannedUser.getId(), UserRole.USER, bannedUser.getTokenVersion());
 
-        // Cập nhật trạng thái người dùng sang BANNED
         bannedUser.setStatus(UserStatus.BANNED);
         userRepository.save(bannedUser);
 
-        Order order = seed.orderPendingPayment(buyer, seller);
+        // Endpoint bảo vệ
+        ResponseEntity<String> protectedRes = api.asToken(token).get("/orders");
+        assertThat(protectedRes.getStatusCode().value()).isEqualTo(403);
+        assertThat(protectedRes.getBody()).contains("ACCOUNT_BANNED");
 
-        // 1. GET /orders
-        ResponseEntity<String> getRes = api.asToken(token).get("/orders");
-        assertThat(getRes.getStatusCode().value()).isEqualTo(403);
-        assertThat(getRes.getBody()).contains("ACCOUNT_BANNED");
-
-        // 2. POST /bids
-        ResponseEntity<String> bidRes = api.asToken(token).post("/bids", Map.of("auctionId", 1L, "amount", 100000));
-        assertThat(bidRes.getStatusCode().value()).isEqualTo(403);
-        assertThat(bidRes.getBody()).contains("ACCOUNT_BANNED");
-
-        // 3. POST /orders/{id}/payments
-        ResponseEntity<String> payRes = api.asToken(token).post(
-                "/orders/" + order.getId() + "/payments",
-                Map.of("method", "MOCK_CARD"),
-                Map.of("Idempotency-Key", "KEY-" + UUID.randomUUID())
-        );
-        assertThat(payRes.getStatusCode().value()).isEqualTo(403);
-        assertThat(payRes.getBody()).contains("ACCOUNT_BANNED");
+        // Endpoint Public
+        ResponseEntity<String> publicRes = api.asToken(token).get("/auctions");
+        assertThat(publicRes.getStatusCode().value()).isEqualTo(403);
+        assertThat(publicRes.getBody()).contains("ACCOUNT_BANNED");
     }
 
     @Test
     @DisplayName("INT-AUT-06 USER gọi các endpoint admin -> 403 FORBIDDEN")
     void testAdminEndpointsProtected() {
-        ResponseEntity<String> res1 = api.as(buyer).get("/admin/users");
-        assertThat(res1.getStatusCode().value()).isEqualTo(403);
-
-        ResponseEntity<String> res2 = api.as(buyer).get("/admin/statistics");
-        assertThat(res2.getStatusCode().value()).isEqualTo(403);
-
-        ResponseEntity<String> res3 = api.as(buyer).patch("/admin/reports/1/resolve", Map.of("action", "NONE"));
-        assertThat(res3.getStatusCode().value()).isEqualTo(403);
+        assertThat(api.as(buyer).get("/admin/users").getStatusCode().value()).isEqualTo(403);
+        assertThat(api.as(buyer).get("/admin/statistics").getStatusCode().value()).isEqualTo(403);
+        assertThat(api.as(buyer).post("/admin/reports/1/resolve", Map.of("decision", "REJECTED", "note", "x")).getStatusCode().value()).isEqualTo(403);
     }
 
     @Test
-    @DisplayName("INT-AUT-07 PATCH /shipments/{id}/status bởi BUYER, OTHER, SELLER của đơn khác -> 403")
-    void testShipmentStatusUpdatePermissions() {
-        Order order = seed.orderPaid(buyer, seller);
-        Shipment shipment = shipmentRepository.findByOrderId(order.getId()).orElseThrow();
-        Map<String, Object> body = Map.of("status", "PICKED_UP", "note", "Đã lấy hàng");
-
-        // BUYER: 403
-        ResponseEntity<String> buyerRes = api.as(buyer).patch("/shipments/" + shipment.getId() + "/status", body);
-        assertThat(buyerRes.getStatusCode().value()).isEqualTo(403);
-
-        // OTHER: 403
-        ResponseEntity<String> otherRes = api.as(other).patch("/shipments/" + shipment.getId() + "/status", body);
-        assertThat(otherRes.getStatusCode().value()).isEqualTo(403);
-
-        // SELLER của đơn khác: 403
-        User anotherSeller = seed.createUser("seller2@omnibid.com", "Seller Two", UserRole.USER, UserStatus.ACTIVE);
-        ResponseEntity<String> anotherSellerRes = api.as(anotherSeller).patch("/shipments/" + shipment.getId() + "/status", body);
-        assertThat(anotherSellerRes.getStatusCode().value()).isEqualTo(403);
-    }
-
-    @Test
-    @DisplayName("INT-AUT-08 OTHER PATCH /notifications/{id}/read thông báo của BUYER -> 404, không đổi is_read")
+    @DisplayName("INT-AUT-08 OTHER POST /notifications/{id}/read thông báo của BUYER -> 403 FORBIDDEN, không đổi is_read")
     void testNotificationReadPermissions() {
         new TransactionTemplate(transactionManager).executeWithoutResult(status ->
-                notificationService.notify(buyer.getId(), NotificationType.ORDER_CREATED, "Test Title", "Test Content", "ORDER", 999L)
+                notificationService.notify(buyer.getId(), NotificationType.ORDER_UPDATE, "Test Title", "Test Content", "ORDER", 999L)
         );
         Long notifId = jdbcTemplate.queryForObject(
                 "SELECT id FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 1",
                 Long.class, buyer.getId()
         );
 
-        ResponseEntity<String> res = api.as(other).patch("/notifications/" + notifId + "/read", null);
-        assertThat(res.getStatusCode().value()).isEqualTo(404);
+        ResponseEntity<String> res = api.as(other).post("/notifications/" + notifId + "/read", null);
+        assertThat(res.getStatusCode().value()).isEqualTo(403);
 
         Boolean isRead = jdbcTemplate.queryForObject(
                 "SELECT is_read FROM notifications WHERE id = ?", Boolean.class, notifId
@@ -240,26 +320,7 @@ public class AuthorizationIT extends BaseIT {
     }
 
     @Test
-    @DisplayName("INT-AUT-09 COMPLAINT report bởi SELLER / OTHER -> 403")
-    void testComplaintReportPermissions() {
-        Order order = seed.orderPaid(buyer, seller);
-        Map<String, Object> body = Map.of(
-                "reportType", "COMPLAINT",
-                "orderId", order.getId(),
-                "reason", "Hàng bị móp méo hộp nghiêm trọng khi vận chuyển"
-        );
-
-        // SELLER tạo COMPLAINT: 403
-        ResponseEntity<String> sellerRes = api.as(seller).post("/reports", body);
-        assertThat(sellerRes.getStatusCode().value()).isEqualTo(403);
-
-        // OTHER tạo COMPLAINT: 403
-        ResponseEntity<String> otherRes = api.as(other).post("/reports", body);
-        assertThat(otherRes.getStatusCode().value()).isEqualTo(403);
-    }
-
-    @Test
-    @DisplayName("INT-AUT-10 Preflight CORS từ origin Frontend với header Authorization, Idempotency-Key (G-18)")
+    @DisplayName("INT-AUT-10 Preflight CORS từ origin Frontend với header Authorization, Idempotency-Key")
     void testCorsPreflight() {
         Map<String, String> headers = Map.of(
                 "Origin", "http://localhost:3000",
@@ -269,8 +330,14 @@ public class AuthorizationIT extends BaseIT {
 
         ResponseEntity<String> res = api.anonymous().options("/orders/1/payments", headers);
         assertThat(res.getStatusCode().is2xxSuccessful()).isTrue();
-
         assertThat(res.getHeaders().getAccessControlAllowOrigin()).isEqualTo("http://localhost:3000");
-        assertThat(res.getHeaders().getAccessControlExposeHeaders()).contains("Retry-After");
+
+        ResponseEntity<String> corsGetRes = api.anonymous().get("/categories", Map.of(
+                "Origin", "http://localhost:3000"
+        ));
+        assertThat(corsGetRes.getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(corsGetRes.getHeaders().getAccessControlAllowOrigin()).isEqualTo("http://localhost:3000");
+        assertThat(corsGetRes.getHeaders().getAccessControlExposeHeaders())
+                .contains("Retry-After", "Date");
     }
 }
