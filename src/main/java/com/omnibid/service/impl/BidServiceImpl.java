@@ -68,7 +68,13 @@ public class BidServiceImpl implements BidService {
     @Override
     @Transactional
     public PlaceBidResponse placeBid(Long auctionId, Long bidderId, String bidderFullName, BidRequest request) {
-        // Không truy vấn và không khóa bảng users (trạng thái BANNED đã được JWT Filter chặn 403)
+        // Đọc không khóa bảng users để kiểm tra xác minh email (trạng thái BANNED đã được JWT Filter chặn 403)
+        userRepository.findById(bidderId).ifPresent(user -> {
+            if (!user.isEmailVerified()) {
+                throw new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED);
+            }
+        });
+
         Auction auction = auctionRepository.findByIdForUpdate(auctionId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy phiên đấu giá"));
 

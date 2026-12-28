@@ -11,6 +11,7 @@ import com.omnibid.dto.product.ProductUpdateRequest;
 import com.omnibid.entity.Category;
 import com.omnibid.entity.Product;
 import com.omnibid.entity.ProductImage;
+import com.omnibid.entity.User;
 import com.omnibid.enums.ProductCondition;
 import com.omnibid.enums.ProductStatus;
 import com.omnibid.repository.AuctionRepository;
@@ -18,6 +19,7 @@ import com.omnibid.repository.CategoryRepository;
 import com.omnibid.repository.ProductImageRepository;
 import com.omnibid.repository.ProductRepository;
 import com.omnibid.repository.ReportRepository;
+import com.omnibid.repository.UserRepository;
 import com.omnibid.service.impl.ProductServiceImpl;
 import com.omnibid.support.FakeImageStorageService;
 import com.omnibid.test.DirectTransactionTemplate;
@@ -58,6 +60,8 @@ class ProductServiceTest {
     private AuctionRepository auctionRepository;
     @Mock
     private ReportRepository reportRepository;
+    @Mock
+    private UserRepository userRepository;
 
     private FakeImageStorageService fakeStorage;
     private ProductServiceImpl productService;
@@ -76,6 +80,7 @@ class ProductServiceTest {
                 categoryRepository,
                 auctionRepository,
                 reportRepository,
+                userRepository,
                 imageValidator,
                 fakeStorage,
                 afterCommitExecutor,
@@ -92,6 +97,20 @@ class ProductServiceTest {
                 .status(ProductStatus.AVAILABLE)
                 .createdAt(Instant.now())
                 .build();
+    }
+
+    @Test
+    @DisplayName("createProduct: người bán chưa xác minh email -> 403 EMAIL_NOT_VERIFIED, không gọi storage")
+    void createProduct_UnverifiedEmail_ThrowsEmailNotVerified() {
+        User unverifiedSeller = User.builder().id(2L).emailVerifiedAt(null).build();
+        when(userRepository.findById(2L)).thenReturn(Optional.of(unverifiedSeller));
+        ProductCreateRequest req = new ProductCreateRequest(1L, "Laptop", "Mô tả", ProductCondition.NEW);
+
+        assertThatThrownBy(() -> productService.createProduct(2L, req, List.of(pngFile("1.png"))))
+                .isInstanceOf(BusinessException.class)
+                .matches(e -> ((BusinessException) e).getCode() == ErrorCode.EMAIL_NOT_VERIFIED);
+
+        assertThat(fakeStorage.uploadCount()).isZero();
     }
 
     @Test

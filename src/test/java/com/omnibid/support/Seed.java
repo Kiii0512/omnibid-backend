@@ -40,6 +40,7 @@ public class Seed {
                 .role(role)
                 .status(status)
                 .tokenVersion(0)
+                .emailVerifiedAt(clock.instant())
                 .build();
         return userRepository.save(user);
     }

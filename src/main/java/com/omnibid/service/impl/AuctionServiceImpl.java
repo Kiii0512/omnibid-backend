@@ -20,6 +20,7 @@ import com.omnibid.mapper.AuctionMapper;
 import com.omnibid.repository.AuctionRepository;
 import com.omnibid.repository.ProductImageRepository;
 import com.omnibid.repository.ProductRepository;
+import com.omnibid.repository.UserRepository;
 import com.omnibid.repository.specification.AuctionSpecification;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.service.AuctionCloser;
@@ -66,6 +67,7 @@ public class AuctionServiceImpl implements AuctionService {
     private final AuctionRepository auctionRepository;
     private final ProductRepository productRepository;
     private final ProductImageRepository productImageRepository;
+    private final UserRepository userRepository;
     private final WebSocketPublisher webSocketPublisher;
     private final AuctionCloser auctionCloser;
     private final AuctionLifecycleSupport auctionLifecycleSupport;
@@ -76,6 +78,12 @@ public class AuctionServiceImpl implements AuctionService {
     @Override
     @Transactional
     public AuctionDetailResponse createAuction(Long sellerId, AuctionCreateRequest request) {
+        userRepository.findById(sellerId).ifPresent(user -> {
+            if (!user.isEmailVerified()) {
+                throw new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED);
+            }
+        });
+
         Instant now = Instant.now(clock);
         validateScheduleAndPrices(
                 request.getStartPrice(),

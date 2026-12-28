@@ -29,7 +29,7 @@ public class User {
     @Column(nullable = false, unique = true)
     private String email;
 
-    @Column(name = "password_hash", nullable = false)
+    @Column(name = "password_hash")
     private String passwordHash;
 
     @Column(name = "phone_number", length = 20)
@@ -56,6 +56,9 @@ public class User {
     @Column(name = "token_version", nullable = false)
     @Builder.Default
     private int tokenVersion = 0;
+
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
@@ -88,5 +91,13 @@ public class User {
 
     public boolean isBanned() {
         return this.status == UserStatus.BANNED;
+    }
+
+    public boolean isEmailVerified() {
+        return this.emailVerifiedAt != null;
+    }
+
+    public boolean hasPassword() {
+        return this.passwordHash != null && !this.passwordHash.isBlank();
     }
 }

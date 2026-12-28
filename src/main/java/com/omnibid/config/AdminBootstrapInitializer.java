@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Instant;
 import java.util.Locale;
 
 @Slf4j
@@ -63,6 +64,7 @@ public class AdminBootstrapInitializer implements ApplicationRunner {
                 .role(UserRole.ADMIN)
                 .status(UserStatus.ACTIVE)
                 .tokenVersion(0)
+                .emailVerifiedAt(Instant.now())
                 .build();
 
         userRepository.save(admin);

@@ -1,4 +1,4 @@
-﻿# AGENTS.md — Omnibid Backend (áp dụng cho Antigravity 2.0 và mọi agent)
+# AGENTS.md — Omnibid Backend (áp dụng cho Antigravity 2.0 và mọi agent)
 
 ## 0. Nguồn sự thật
 Bộ tài liệu **v4** (`0x_*_v4.docx`) là chuẩn duy nhất.
@@ -24,7 +24,7 @@ Nếu references không nói rõ một chi tiết: chọn cách ít thay đổi 
 - Request DTO dùng Jakarta Validation, Controller khai báo `@Valid`.
 - Không xóa cứng dữ liệu nghiệp vụ (users, products đã lên phiên, auctions, bids, orders, payments, reports). Vi phạm xử lý bằng đổi trạng thái.
 - Mật khẩu luôn qua `BCryptPasswordEncoder`.
-- Ghi trên phiên/đơn/sản phẩm: `@Transactional` + khóa `PESSIMISTIC_WRITE`, thứ tự khóa **auctions → orders → products**, cùng bảng theo id tăng dần. Không khóa dòng `users`.
+- Ghi trên phiên/đơn/sản phẩm: `@Transactional` + khóa bi quan `SELECT ... FOR UPDATE` bằng `nativeQuery = true` thuần (không kèm `OF <alias>` để tương thích đồng thời TiDB Cloud và MySQL 8; lock timeout 5s đặt ở session HikariCP `SET SESSION innodb_lock_wait_timeout = 5`), thứ tự khóa **auctions → orders → products**, cùng bảng theo id tăng dần. Không khóa dòng `users`.
 - Thông báo và WebSocket chỉ phát **sau COMMIT** (`@TransactionalEventListener(phase = AFTER_COMMIT)`).
 - Thời gian: `Instant` (UTC) trong entity/service; tiền: `BigDecimal` scale 0 ↔ `DECIMAL(15,0)`.
 - Schema do Flyway quản lý (`src/main/resources/db/migration`), `spring.jpa.hibernate.ddl-auto=none`. Cấu hình chỉ dùng `.properties`, không YAML.

@@ -21,6 +21,8 @@ public class AppProperties {
     private Payment payment = new Payment();
     private Security security = new Security();
     private Cors cors = new Cors();
+    private Mail mail = new Mail();
+    private Otp otp = new Otp();
 
     @Getter
     @Setter
@@ -101,5 +103,28 @@ public class AppProperties {
     @Setter
     public static class Cors {
         private String allowedOrigins = "http://localhost:3000";
+    }
+
+    @Getter
+    @Setter
+    public static class Mail {
+        private String mode = "log";
+        private String from = "OmniBid <no-reply@omnibid.local>";
+    }
+
+    @Getter
+    @Setter
+    public static class Otp {
+        private String hmacSecret = "";
+
+        @DurationUnit(ChronoUnit.MINUTES)
+        private Duration ttlMinutes = Duration.ofMinutes(10);
+
+        private int maxAttempts = 5;
+
+        @DurationUnit(ChronoUnit.SECONDS)
+        private Duration resendCooldownSeconds = Duration.ofSeconds(60);
+
+        private int maxPerHour = 5;
     }
 }

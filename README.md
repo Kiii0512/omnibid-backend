@@ -101,7 +101,8 @@ Hệ thống không lưu JWT hoặc refresh token trong `localStorage`:
 3. Khi `accessToken` hết hạn (401), client gọi `POST /api/v1/auth/refresh` với `credentials: 'include'`.
    - Backend kiểm tra `Origin`/`Referer` chống CSRF, khóa dòng `PESSIMISTIC_WRITE`, kiểm tra hạn & trạng thái tài khoản, **rotate** sang refresh token mới trong cùng `family_id`, thu hồi token cũ và cấp `accessToken` mới.
    - Nếu phát hiện tái sử dụng token đã thu hồi (**reuse detection**): thu hồi toàn bộ `family_id`, xóa cookie và trả `401 UNAUTHORIZED`.
-4. `POST /api/v1/auth/logout` (hoặc đổi mật khẩu / bị khóa tài khoản): tăng `token_version`, thu hồi toàn bộ refresh token của người dùng và xóa cookie (`Max-Age=0`).
+4. `POST /api/v1/auth/logout` (đăng xuất thiết bị hiện tại): đọc cookie refresh token, thu hồi toàn bộ chuỗi `family_id` của thiết bị hiện tại (không tăng `token_version`, không ảnh hưởng thiết bị khác) và xóa cookie (`Max-Age=0`), hoạt động idempotent kể cả khi access token đã hết hạn.
+5. `POST /api/v1/auth/logout-all` (hoặc đổi mật khẩu / bị khóa tài khoản): yêu cầu đã xác thực, tăng `token_version`, thu hồi toàn bộ refresh token của tài khoản trên mọi thiết bị và xóa cookie (`Max-Age=0`).
 
 Xem chi tiết tích hợp Frontend (single-flight refresh interceptor, xử lý CSRF, logout) tại [docs/AUTH_AND_WEBSOCKET.md](docs/AUTH_AND_WEBSOCKET.md).
 

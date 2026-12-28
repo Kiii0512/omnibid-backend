@@ -102,6 +102,7 @@ class AuctionServiceTest {
                 auctionRepository,
                 productRepository,
                 productImageRepository,
+                userRepository,
                 webSocketPublisher,
                 auctionCloser,
                 auctionLifecycleSupport,
@@ -116,6 +117,7 @@ class AuctionServiceTest {
                 .email("seller@example.com")
                 .role(UserRole.USER)
                 .status(UserStatus.ACTIVE)
+                .emailVerifiedAt(NOW.minus(1, ChronoUnit.DAYS))
                 .build();
 
         sampleProduct = Product.builder()
@@ -429,5 +431,26 @@ class AuctionServiceTest {
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
         verify(auctionRepository).findAll(any(Specification.class), pageableCaptor.capture());
         assertEquals(pageable.getSort(), pageableCaptor.getValue().getSort());
+    }
+
+    @Test
+    @DisplayName("createAuction: người bán chưa xác minh email -> 403 EMAIL_NOT_VERIFIED, không khóa sản phẩm")
+    void createAuction_UnverifiedEmail_ThrowsEmailNotVerified() {
+        User unverifiedSeller = User.builder().id(1L).emailVerifiedAt(null).build();
+        when(userRepository.findById(1L)).thenReturn(Optional.of(unverifiedSeller));
+
+        AuctionCreateRequest request = new AuctionCreateRequest();
+        request.setProductId(10L);
+        request.setStartPrice(BigDecimal.valueOf(100000));
+        request.setBidIncrement(BigDecimal.valueOf(10000));
+        request.setStartTime(NOW.plus(1, ChronoUnit.HOURS));
+        request.setEndTime(NOW.plus(3, ChronoUnit.HOURS));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> auctionService.createAuction(1L, request));
+
+        assertEquals(ErrorCode.EMAIL_NOT_VERIFIED, ex.getCode());
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
+        verify(productRepository, never()).findByIdForUpdate(any());
     }
 }

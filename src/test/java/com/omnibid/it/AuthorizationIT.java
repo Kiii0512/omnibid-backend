@@ -83,13 +83,13 @@ public class AuthorizationIT extends BaseIT {
     }
 
     @Test
-    @DisplayName("INT-AUT-01b Đăng xuất và đổi mật khẩu vô hiệu hóa JWT cũ (401 UNAUTHORIZED)")
+    @DisplayName("INT-AUT-01b Đăng xuất mọi thiết bị (/auth/logout-all) và đổi mật khẩu vô hiệu hóa JWT cũ (401 UNAUTHORIZED)")
     void testLogoutAndChangePasswordInvalidateOldToken() {
         String token1 = jwtTokenProvider.generateToken(buyer.getId(), buyer.getRole(), buyer.getTokenVersion());
         assertThat(api.asToken(token1).get("/users/me").getStatusCode().value()).isEqualTo(200);
 
-        // Đăng xuất -> token1 thành 401
-        ResponseEntity<String> logoutRes = api.asToken(token1).post("/auth/logout", null);
+        // Đăng xuất mọi thiết bị -> token1 thành 401
+        ResponseEntity<String> logoutRes = api.asToken(token1).post("/auth/logout-all", null);
         assertThat(logoutRes.getStatusCode().value()).isEqualTo(200);
         assertThat(api.asToken(token1).get("/users/me").getStatusCode().value()).isEqualTo(401);
 
@@ -199,7 +199,7 @@ public class AuthorizationIT extends BaseIT {
         ));
         assertThat(familyRevokedRes.getStatusCode().value()).isEqualTo(401);
 
-        // 5. Login again, then logout revokes refresh token and clears cookie
+        // 5. Login again, then logout revokes current device refresh token and clears cookie
         ResponseEntity<String> loginRes2 = api.anonymous().post("/auth/login", Map.of(
                 "email", buyer.getEmail(),
                 "password", Seed.DEFAULT_PASSWORD
@@ -207,7 +207,9 @@ public class AuthorizationIT extends BaseIT {
         String accessToken2 = jsonMapper.readTree(loginRes2.getBody()).path("data").path("accessToken").asText();
         String cookiePair3 = loginRes2.getHeaders().getFirst(HttpHeaders.SET_COOKIE).split(";", 2)[0];
 
-        ResponseEntity<String> logoutRes = api.asToken(accessToken2).post("/auth/logout", null);
+        ResponseEntity<String> logoutRes = api.asToken(accessToken2).post("/auth/logout", null, Map.of(
+                HttpHeaders.COOKIE, cookiePair3
+        ));
         assertThat(logoutRes.getStatusCode().value()).isEqualTo(200);
         List<String> logoutCookies = logoutRes.getHeaders().get(HttpHeaders.SET_COOKIE);
         assertThat(logoutCookies).isNotNull();
@@ -230,6 +232,79 @@ public class AuthorizationIT extends BaseIT {
                 HttpHeaders.COOKIE, cookiePair4
         ));
         assertThat(expiredRefresh.getStatusCode().value()).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("INT-AUT-01e Tách /auth/logout (1 thiết bị, idempotent) và /auth/logout-all (mọi thiết bị, bắt buộc auth)")
+    void testSingleDeviceLogoutAndLogoutAll() {
+        // 1. Thiết bị A và thiết bị B cùng đăng nhập -> 2 family_id khác nhau
+        ResponseEntity<String> loginA = api.anonymous().post("/auth/login", Map.of(
+                "email", buyer.getEmail(),
+                "password", Seed.DEFAULT_PASSWORD
+        ));
+        ResponseEntity<String> loginB = api.anonymous().post("/auth/login", Map.of(
+                "email", buyer.getEmail(),
+                "password", Seed.DEFAULT_PASSWORD
+        ));
+        assertThat(loginA.getStatusCode().value()).isEqualTo(200);
+        assertThat(loginB.getStatusCode().value()).isEqualTo(200);
+
+        String cookieA = loginA.getHeaders().getFirst(HttpHeaders.SET_COOKIE).split(";", 2)[0];
+        String cookieB = loginB.getHeaders().getFirst(HttpHeaders.SET_COOKIE).split(";", 2)[0];
+        String accessTokenB = jsonMapper.readTree(loginB.getBody()).path("data").path("accessToken").asText();
+        int tokenVersionBefore = userRepository.findById(buyer.getId()).orElseThrow().getTokenVersion();
+
+        // 2. Thiết bị A gọi POST /auth/logout không cần Bearer token (kể cả khi access token hết hạn)
+        ResponseEntity<String> logoutA = api.anonymous().post("/auth/logout", null, Map.of(
+                HttpHeaders.COOKIE, cookieA
+        ));
+        assertThat(logoutA.getStatusCode().value()).isEqualTo(200);
+        assertThat(logoutA.getHeaders().getFirst(HttpHeaders.SET_COOKIE)).contains("Max-Age=0");
+        assertThat(userRepository.findById(buyer.getId()).orElseThrow().getTokenVersion()).isEqualTo(tokenVersionBefore);
+
+        // Thiết bị A không thể refresh nữa, nhưng thiết bị B vẫn refresh thành công
+        assertThat(api.anonymous().post("/auth/refresh", null, Map.of(HttpHeaders.COOKIE, cookieA)).getStatusCode().value())
+                .isEqualTo(401);
+        ResponseEntity<String> refreshB = api.anonymous().post("/auth/refresh", null, Map.of(HttpHeaders.COOKIE, cookieB));
+        assertThat(refreshB.getStatusCode().value()).isEqualTo(200);
+        String cookieBRotated = refreshB.getHeaders().getFirst(HttpHeaders.SET_COOKIE).split(";", 2)[0];
+
+        // 3. /auth/logout idempotent khi thiếu cookie, token lạ hoặc token đã thu hồi
+        ResponseEntity<String> logoutNoCookie = api.anonymous().post("/auth/logout", null);
+        assertThat(logoutNoCookie.getStatusCode().value()).isEqualTo(200);
+        assertThat(logoutNoCookie.getHeaders().getFirst(HttpHeaders.SET_COOKIE)).contains("Max-Age=0");
+
+        ResponseEntity<String> logoutUnknown = api.anonymous().post("/auth/logout", null, Map.of(
+                HttpHeaders.COOKIE, "omnibid_refresh_token=nonexistent-token-value"
+        ));
+        assertThat(logoutUnknown.getStatusCode().value()).isEqualTo(200);
+        assertThat(logoutUnknown.getHeaders().getFirst(HttpHeaders.SET_COOKIE)).contains("Max-Age=0");
+
+        ResponseEntity<String> logoutAlreadyRevoked = api.anonymous().post("/auth/logout", null, Map.of(
+                HttpHeaders.COOKIE, cookieA
+        ));
+        assertThat(logoutAlreadyRevoked.getStatusCode().value()).isEqualTo(200);
+        assertThat(logoutAlreadyRevoked.getHeaders().getFirst(HttpHeaders.SET_COOKIE)).contains("Max-Age=0");
+
+        // 4. /auth/logout-all khi chưa đăng nhập -> 401
+        assertThat(api.anonymous().post("/auth/logout-all", null).getStatusCode().value()).isEqualTo(401);
+
+        // 5. /auth/logout-all khi đã đăng nhập -> tăng token_version, thu hồi cả thiết bị B và thiết bị C mới đăng nhập
+        ResponseEntity<String> loginC = api.anonymous().post("/auth/login", Map.of(
+                "email", buyer.getEmail(),
+                "password", Seed.DEFAULT_PASSWORD
+        ));
+        String cookieC = loginC.getHeaders().getFirst(HttpHeaders.SET_COOKIE).split(";", 2)[0];
+
+        ResponseEntity<String> logoutAllRes = api.asToken(accessTokenB).post("/auth/logout-all", null);
+        assertThat(logoutAllRes.getStatusCode().value()).isEqualTo(200);
+        assertThat(logoutAllRes.getHeaders().getFirst(HttpHeaders.SET_COOKIE)).contains("Max-Age=0");
+        assertThat(userRepository.findById(buyer.getId()).orElseThrow().getTokenVersion()).isEqualTo(tokenVersionBefore + 1);
+        assertThat(api.asToken(accessTokenB).get("/users/me").getStatusCode().value()).isEqualTo(401);
+        assertThat(api.anonymous().post("/auth/refresh", null, Map.of(HttpHeaders.COOKIE, cookieBRotated)).getStatusCode().value())
+                .isEqualTo(401);
+        assertThat(api.anonymous().post("/auth/refresh", null, Map.of(HttpHeaders.COOKIE, cookieC)).getStatusCode().value())
+                .isEqualTo(401);
     }
 
     @Test

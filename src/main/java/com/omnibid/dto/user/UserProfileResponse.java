@@ -14,6 +14,8 @@ public record UserProfileResponse(
         String address,
         UserRole role,
         UserStatus status,
-        Instant createdAt
+        Instant createdAt,
+        boolean emailVerified,
+        boolean hasPassword
 ) {}
 

@@ -9,5 +9,7 @@ public record UserSummary(
         String email,
         UserRole role,
         UserStatus status,
-        String avatarUrl
+        String avatarUrl,
+        boolean emailVerified,
+        boolean hasPassword
 ) {}

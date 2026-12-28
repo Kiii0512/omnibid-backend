@@ -9,15 +9,22 @@ Tài liệu này mô tả hợp đồng tích hợp giữa Frontend và Omnibid 
 ### Nguyên tắc bảo mật cho Frontend
 - **Không** lưu `accessToken` hay `refreshToken` trong `localStorage` hoặc `sessionStorage`.
 - Giữ `accessToken` trong biến memory (ví dụ Zustand/Redux/React Context/module state).
-- Mọi request tới `/api/v1/auth/login`, `/api/v1/auth/refresh`, `/api/v1/auth/logout` phải bật `credentials: 'include'` (Fetch) hoặc `withCredentials: true` (Axios).
+- Mọi request tới `/api/v1/auth/login`, `/api/v1/auth/google`, `/api/v1/auth/refresh`, `/api/v1/auth/logout`, `/api/v1/auth/logout-all`, `/api/v1/auth/reset-password`, `/api/v1/users/me/set-password` phải bật `credentials: 'include'` (Fetch) hoặc `withCredentials: true` (Axios).
 
 ### Endpoints
 
 | Method | Path | Auth | Mô tả |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/auth/login` | Public | Trả `{ success: true, data: { accessToken, tokenType, expiresIn, expiresAt, role, user } }` và set cookie `omnibid_refresh_token` (`HttpOnly`, `Path=/api/v1/auth`). |
+| `POST` | `/api/v1/auth/login` | Public | Trả `{ success: true, data: { accessToken, tokenType, expiresIn, expiresAt, role, user } }` (kèm `emailVerified`, `hasPassword`) và set cookie `omnibid_refresh_token` (`HttpOnly`, `Path=/api/v1/auth`). |
+| `POST` | `/api/v1/auth/google` | Public | Xác thực Google `idToken` qua Google JWKS. Tài khoản tạo mới từ Google bắt đầu với `emailVerified: false`, `hasPassword: false` và nhận mã OTP 6 chữ số `EMAIL_VERIFY` sau COMMIT (không tự xác minh theo claim Google); tài khoản email cũ đã xác minh tự liên kết; `409 OAUTH_EMAIL_CONFLICT_UNVERIFIED` nếu email cũ chưa xác minh. Set cookie `omnibid_refresh_token`, trả `LoginResponse`. |
 | `POST` | `/api/v1/auth/refresh` | Cookie | Đọc `omnibid_refresh_token`, kiểm tra `Origin`/`Referer`, xoay vòng refresh token mới vào `Set-Cookie`, trả `LoginResponse` mới. |
-| `POST` | `/api/v1/auth/logout` | Bearer | Tăng `token_version`, thu hồi mọi refresh token của user, xóa cookie (`Max-Age=0`). |
+| `POST` | `/api/v1/auth/logout` | Cookie (Public) | Thu hồi chuỗi refresh token (`family_id`) của thiết bị hiện tại và xóa cookie (`Max-Age=0`). Không tăng `token_version`, không ảnh hưởng thiết bị khác, idempotent kể cả khi access token đã hết hạn hoặc thiếu cookie. |
+| `POST` | `/api/v1/auth/logout-all` | Bearer | Tăng `token_version`, thu hồi toàn bộ refresh token của tài khoản trên mọi thiết bị và xóa cookie (`Max-Age=0`). |
+| `POST` | `/api/v1/auth/verify-email` | Bearer | Xác thực OTP 6 chữ số (`EMAIL_VERIFY`), cập nhật `email_verified_at` và trả `UserProfileResponse` (`emailVerified: true`). |
+| `POST` | `/api/v1/auth/verify-email/resend` | Bearer | Gửi lại OTP `EMAIL_VERIFY` (cooldown 60s, tối đa 5 mã/giờ, `429` kèm `retryAfterSeconds`), idempotent nếu đã xác minh. |
+| `POST` | `/api/v1/auth/forgot-password` | Public | Anti-enumeration (luôn `200 OK` cùng thông điệp chung); gửi OTP `PASSWORD_RESET` 6 chữ số sau COMMIT nếu tài khoản tồn tại & ACTIVE. |
+| `POST` | `/api/v1/auth/reset-password` | Public | Xác thực OTP `PASSWORD_RESET`, đổi mật khẩu BCrypt, đánh dấu `email_verified_at` nếu null, tăng `token_version`, thu hồi mọi refresh token và xóa cookie. |
+| `POST` | `/api/v1/users/me/set-password` | Bearer | Đặt mật khẩu lần đầu cho tài khoản Google thuần (`hasPassword=false`); trả `409 PASSWORD_ALREADY_SET` nếu đã có mật khẩu; tăng `token_version`, thu hồi mọi refresh token và xóa cookie. |
 
 ### Single-flight Refresh Interceptor (Axios / Fetch)
 

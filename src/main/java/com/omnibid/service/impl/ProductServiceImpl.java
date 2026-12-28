@@ -23,6 +23,7 @@ import com.omnibid.repository.CategoryRepository;
 import com.omnibid.repository.ProductImageRepository;
 import com.omnibid.repository.ProductRepository;
 import com.omnibid.repository.ReportRepository;
+import com.omnibid.repository.UserRepository;
 import com.omnibid.service.ImageStorageService;
 import com.omnibid.service.ProductService;
 import lombok.RequiredArgsConstructor;
@@ -58,6 +59,7 @@ public class ProductServiceImpl implements ProductService {
     private final CategoryRepository categoryRepository;
     private final AuctionRepository auctionRepository;
     private final ReportRepository reportRepository;
+    private final UserRepository userRepository;
     private final ImageValidator imageValidator;
     private final ImageStorageService imageStorageService;
     private final AfterCommitExecutor afterCommitExecutor;
@@ -68,6 +70,12 @@ public class ProductServiceImpl implements ProductService {
 
     @Override
     public ProductResponse createProduct(Long sellerId, ProductCreateRequest request, List<MultipartFile> files) {
+        userRepository.findById(sellerId).ifPresent(user -> {
+            if (!user.isEmailVerified()) {
+                throw new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED);
+            }
+        });
+
         // Bước 1: kiểm tra tất cả ảnh (magic bytes, <= 5 MB, 1..5 tệp) trước khi upload
         List<ImageValidator.ValidatedImage> validatedImages =
                 imageValidator.validateAll(files, MIN_PRODUCT_IMAGES, MAX_PRODUCT_IMAGES);

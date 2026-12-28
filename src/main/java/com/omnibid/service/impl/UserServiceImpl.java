@@ -7,6 +7,7 @@ import com.omnibid.common.ImageValidator;
 import com.omnibid.dto.storage.StoredImage;
 import com.omnibid.dto.user.AvatarResponse;
 import com.omnibid.dto.user.ChangePasswordRequest;
+import com.omnibid.dto.user.SetPasswordRequest;
 import com.omnibid.dto.user.UpdateProfileRequest;
 import com.omnibid.dto.user.UserProfileResponse;
 import com.omnibid.entity.User;
@@ -74,7 +75,9 @@ public class UserServiceImpl implements UserService {
                 newAddress,
                 user.getRole(),
                 user.getStatus(),
-                user.getCreatedAt()
+                user.getCreatedAt(),
+                user.isEmailVerified(),
+                user.hasPassword()
         );
     }
 
@@ -106,6 +109,13 @@ public class UserServiceImpl implements UserService {
     public void changePassword(Long userId, ChangePasswordRequest request) {
         User user = getUser(userId);
 
+        if (!user.hasPassword()) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_ERROR,
+                    "Tài khoản chưa có mật khẩu, vui lòng sử dụng chức năng đặt mật khẩu"
+            );
+        }
+
         if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
             throw new BusinessException(
                     ErrorCode.VALIDATION_ERROR,
@@ -134,6 +144,33 @@ public class UserServiceImpl implements UserService {
         refreshTokenService.revokeAllForUser(userId);
     }
 
+    @Override
+    @Transactional
+    public void setPassword(Long userId, SetPasswordRequest request) {
+        User user = getUser(userId);
+
+        if (user.hasPassword()) {
+            throw new BusinessException(ErrorCode.PASSWORD_ALREADY_SET);
+        }
+
+        if (!request.newPassword().equals(request.confirmPassword())) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_ERROR,
+                    "Mật khẩu xác nhận không khớp",
+                    Map.of("fields", Map.of("confirmPassword", "Mật khẩu xác nhận không khớp"))
+            );
+        }
+
+        int updated = userRepository.setPasswordIfNullAndIncrementTokenVersion(
+                userId,
+                passwordEncoder.encode(request.newPassword())
+        );
+        if (updated == 0) {
+            throw new BusinessException(ErrorCode.PASSWORD_ALREADY_SET);
+        }
+        refreshTokenService.revokeAllForUser(userId);
+    }
+
     private String normalizeBaseFolder() {
         if (cloudinaryFolder == null || cloudinaryFolder.isBlank()) {
             return "omnibid";
@@ -158,7 +195,9 @@ public class UserServiceImpl implements UserService {
                 user.getAddress(),
                 user.getRole(),
                 user.getStatus(),
-                user.getCreatedAt()
+                user.getCreatedAt(),
+                user.isEmailVerified(),
+                user.hasPassword()
         );
     }
 }

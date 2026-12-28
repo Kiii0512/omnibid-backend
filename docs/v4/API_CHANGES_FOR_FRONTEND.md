@@ -22,16 +22,17 @@ Danh sách khởi tạo từ phân tích chênh lệch; agent bổ sung chi ti�
 | STOMP `/ws-auction` (SockJS), `/topic/auction/{id}` | STOMP `/ws` (WebSocket thuần), `/topic/auctions/{id}`, payload `AuctionEvent` |
 
 ## Endpoint mới
-`POST /auth/logout`, `GET /admin/products/{id}`, `GET /admin/auctions`, `GET /admin/auctions/{id}`, `GET /admin/orders/{id}`, `GET /admin/reports/{id}`.
+`POST /auth/logout`, `POST /auth/logout-all`, `POST /auth/google`, `POST /auth/verify-email`, `POST /auth/verify-email/resend`, `POST /auth/forgot-password`, `POST /auth/reset-password`, `POST /users/me/set-password`, `GET /admin/products/{id}`, `GET /admin/auctions`, `GET /admin/auctions/{id}`, `GET /admin/orders/{id}`, `GET /admin/reports/{id}`.
 
 ## Endpoint bị bỏ
 `GET /categories/{id}`, `GET /products`, `GET /products/mine/summary`, `PATCH /products/{id}/images/{imageId}/primary`, `GET /bids/mine/summary`,
 `GET /orders/summary`, `GET /notifications/unread-count`, `PATCH /notifications/read-all`, `GET /admin/audit-logs`, toàn bộ `/watchlist/**`.
 
 ## Hành vi đổi
-- Đăng ký (`POST /api/v1/auth/register`): không nhận `address`, bắt buộc mật khẩu ≥8 ký tự gồm chữ hoa + chữ thường + chữ số; trả 201 `UserProfile` (`{ id, fullName, email, phoneNumber, avatarUrl, address, role, status, createdAt }`) và **không cấp token** (Frontend chuyển tới trang đăng nhập). Email trùng → 400 `VALIDATION_ERROR` kèm `error.details.fields.email`.
-- Đăng nhập (`POST /api/v1/auth/login`): trả 200 `{ accessToken, tokenType: "Bearer", expiresIn: 86400, expiresAt: "...+07:00", role, user: { id, fullName, email, role, status, avatarUrl } }`. Sai email/mật khẩu → 401 `UNAUTHORIZED`; tài khoản bị khóa → 403 `ACCOUNT_BANNED`.
-- Đăng xuất (`POST /api/v1/auth/logout`) và đổi mật khẩu (`PATCH /api/v1/users/me/password`, bổ sung bắt buộc `confirmPassword`, trả `{ message }`): tăng `token_version`, vô hiệu toàn bộ JWT đã cấp của tài khoản → Frontend xóa token và về trang đăng nhập.
+- Đăng ký (`POST /api/v1/auth/register`): không nhận `address`, bắt buộc mật khẩu ≥8 ký tự gồm chữ hoa + chữ thường + chữ số; trả 201 `UserProfile` (`{ id, fullName, email, phoneNumber, avatarUrl, address, role, status, createdAt, emailVerified, hasPassword }`) và **không cấp token** (gửi OTP xác minh email 6 chữ số sau COMMIT). Email trùng → 400 `VALIDATION_ERROR` kèm `error.details.fields.email`.
+- Đăng nhập (`POST /api/v1/auth/login`) & Google Sign-In (`POST /api/v1/auth/google`, body `{ idToken }`): trả 200 `{ accessToken, tokenType: "Bearer", expiresIn, expiresAt: "...+07:00", role, user: { id, fullName, email, role, status, avatarUrl, emailVerified, hasPassword } }`. Mọi tài khoản mới (kể cả tạo từ Google) đều bắt đầu với `emailVerified=false` và nhận mã OTP 6 chữ số `EMAIL_VERIFY` sau COMMIT (đăng nhập lại Google khi chưa xác minh không phát trùng OTP mới). Tài khoản chưa xác minh email (`emailVerified=false`) vẫn đăng nhập/xem/cập nhật hồ sơ bình thường nhưng bị chặn `403 EMAIL_NOT_VERIFIED` khi đặt giá, tạo sản phẩm hoặc tạo phiên đấu giá.
+- Xác minh email (`POST /api/v1/auth/verify-email`, `POST /api/v1/auth/verify-email/resend`), Quên/đặt lại mật khẩu (`POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/reset-password`), Đặt mật khẩu cho user Google (`POST /api/v1/users/me/set-password`).
+- Đăng xuất thiết bị hiện tại (`POST /api/v1/auth/logout`, Cookie, gọi được kể cả khi access token hết hạn): thu hồi `family_id` của cookie hiện tại, xóa cookie (`Max-Age=0`), không tăng `token_version`, idempotent. Đăng xuất mọi thiết bị (`POST /api/v1/auth/logout-all`, bắt buộc Bearer) và đổi mật khẩu (`PATCH /api/v1/users/me/password`, bổ sung bắt buộc `confirmPassword`, trả `{ message }`): tăng `token_version`, thu hồi toàn bộ refresh token, vô hiệu toàn bộ JWT đã cấp của tài khoản → Frontend xóa token và về trang đăng nhập.
 - Hồ sơ (`PATCH /api/v1/users/me`): chỉ nhận `{ fullName, phoneNumber, address }` (bỏ `avatarUrl`). Bỏ `PATCH /api/v1/users/me/avatar` (chỉ giữ `POST /api/v1/users/me/avatar`).
 - Đăng nhập sai 5 lần/15 phút theo `(email, IP)` → 429 `TOO_MANY_REQUESTS` kèm header `Retry-After` và `error.details.retryAfterSeconds`.
 - JWT của tài khoản `BANNED` luôn nhận 403 `ACCOUNT_BANNED` ở mọi endpoint (kể cả Public); JWT hỏng/hết hạn/`ver` sai bị bỏ qua ở endpoint Public và trả 401 `UNAUTHORIZED` ở endpoint cần đăng nhập.

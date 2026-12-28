@@ -139,7 +139,7 @@ public class ConcurrencyIT extends BaseIT {
     }
 
     @RepeatedConcurrencyTest
-    @DisplayName("INT-CON-05 HIGH-04: updateProfile đồng thời với logout không ghi đè mất token_version")
+    @DisplayName("INT-CON-05 HIGH-04: updateProfile đồng thời với logout-all không ghi đè mất token_version")
     void testConcurrentUpdateProfileAndLogoutPreservesTokenVersion() throws Exception {
         String tokenBefore = jwtTokenProvider.generateToken(buyer.getId(), buyer.getRole(), buyer.getTokenVersion());
 
@@ -147,7 +147,7 @@ public class ConcurrencyIT extends BaseIT {
             if (index == 0) {
                 return api.asToken(tokenBefore).patch("/users/me", Map.of("fullName", "Updated Buyer Name"));
             }
-            return api.asToken(tokenBefore).post("/auth/logout", null);
+            return api.asToken(tokenBefore).post("/auth/logout-all", null);
         });
 
         Integer tokenVersion = jdbcTemplate.queryForObject(

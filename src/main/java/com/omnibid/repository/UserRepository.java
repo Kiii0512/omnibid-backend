@@ -34,6 +34,20 @@ public interface UserRepository extends JpaRepository<User, Long> {
     int updatePasswordAndIncrementTokenVersion(@Param("id") Long id, @Param("passwordHash") String passwordHash);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE User u SET u.passwordHash = :passwordHash, u.tokenVersion = u.tokenVersion + 1 WHERE u.id = :id AND u.passwordHash IS NULL")
+    int setPasswordIfNullAndIncrementTokenVersion(@Param("id") Long id, @Param("passwordHash") String passwordHash);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE User u SET u.passwordHash = :passwordHash, u.tokenVersion = u.tokenVersion + 1, u.emailVerifiedAt = COALESCE(u.emailVerifiedAt, :verifiedAt) WHERE u.id = :id")
+    int resetPasswordVerifyEmailAndIncrementTokenVersion(@Param("id") Long id,
+                                                         @Param("passwordHash") String passwordHash,
+                                                         @Param("verifiedAt") Instant verifiedAt);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE User u SET u.emailVerifiedAt = :verifiedAt WHERE u.id = :id AND u.emailVerifiedAt IS NULL")
+    int markEmailVerifiedIfNull(@Param("id") Long id, @Param("verifiedAt") Instant verifiedAt);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE User u SET u.fullName = :fullName, u.phoneNumber = :phoneNumber, u.address = :address WHERE u.id = :id")
     int updateProfileFields(@Param("id") Long id,
                             @Param("fullName") String fullName,

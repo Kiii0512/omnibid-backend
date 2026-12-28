@@ -126,12 +126,9 @@ public class RefreshTokenService {
             return;
         }
         String hash = hashToken(rawRefreshToken);
-        refreshTokenRepository.findByTokenHashForUpdate(hash).ifPresent(token -> {
-            if (!token.isRevoked()) {
-                token.revoke(clock.instant(), null);
-                refreshTokenRepository.save(token);
-            }
-        });
+        refreshTokenRepository.findByTokenHashForUpdate(hash).ifPresent(token ->
+                refreshTokenRepository.revokeAllActiveByFamilyId(token.getFamilyId(), clock.instant())
+        );
     }
 
     public static String generateOpaqueToken() {

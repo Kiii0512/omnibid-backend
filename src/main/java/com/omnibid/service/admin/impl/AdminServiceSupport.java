@@ -69,7 +69,9 @@ final class AdminServiceSupport {
                 user.getEmail(),
                 user.getRole(),
                 user.getStatus(),
-                user.getAvatarUrl()
+                user.getAvatarUrl(),
+                user.isEmailVerified(),
+                user.hasPassword()
         );
     }
 

@@ -2,14 +2,10 @@ package com.omnibid.repository;
 
 import com.omnibid.entity.Product;
 import com.omnibid.enums.ProductStatus;
-import jakarta.persistence.LockModeType;
-import jakarta.persistence.QueryHint;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
@@ -20,14 +16,10 @@ import java.util.Optional;
 @Repository
 public interface ProductRepository extends JpaRepository<Product, Long> {
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "5000"))
-    @Query("SELECT p FROM Product p WHERE p.id = :id")
+    @Query(value = "SELECT * FROM products WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<Product> findByIdForUpdate(@Param("id") Long id);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "5000"))
-    @Query("SELECT p FROM Product p WHERE p.id IN :ids ORDER BY p.id ASC")
+    @Query(value = "SELECT * FROM products WHERE id IN (:ids) ORDER BY id ASC FOR UPDATE", nativeQuery = true)
     List<Product> findAllByIdInForUpdateOrderByIdAsc(@Param("ids") List<Long> ids);
 
     List<Product> findBySellerId(Long sellerId);

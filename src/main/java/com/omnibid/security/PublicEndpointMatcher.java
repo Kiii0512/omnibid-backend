@@ -35,7 +35,11 @@ public class PublicEndpointMatcher implements RequestMatcher {
         this.publicRules = List.of(
                 new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/register")),
                 new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/login")),
+                new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/google")),
                 new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/refresh")),
+                new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/logout")),
+                new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/forgot-password")),
+                new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/reset-password")),
                 new Rule(HttpMethod.GET, parser.parse("/api/v1/categories")),
                 new Rule(HttpMethod.GET, parser.parse("/api/v1/auctions")),
                 new Rule(HttpMethod.GET, parser.parse("/api/v1/auctions/{id}")),

@@ -7,6 +7,7 @@ import com.omnibid.security.PublicEndpointMatcher;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -95,6 +96,11 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/**").hasRole("ADMIN")
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/api/v1/auctions/mine", "/api/v1/auctions/mine/**").authenticated()
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/auth/logout-all",
+                                "/api/v1/auth/verify-email",
+                                "/api/v1/auth/verify-email/resend"
+                        ).authenticated()
                         .requestMatchers(publicEndpointMatcher).permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()

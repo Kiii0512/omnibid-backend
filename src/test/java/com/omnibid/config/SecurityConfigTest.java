@@ -69,4 +69,20 @@ class SecurityConfigTest {
                 .contains("Retry-After")
                 .contains("Date");
     }
+
+    @Test
+    @DisplayName("PublicEndpointMatcher phân tách đúng endpoint public và endpoint bắt buộc xác thực")
+    void publicEndpointMatcher_SeparatesLogoutAndLogoutAll() {
+        PublicEndpointMatcher matcher = new PublicEndpointMatcher();
+
+        assertThat(matcher.matches(new MockHttpServletRequest("POST", "/api/v1/auth/logout"))).isTrue();
+        assertThat(matcher.matches(new MockHttpServletRequest("POST", "/api/v1/auth/google"))).isTrue();
+        assertThat(matcher.matches(new MockHttpServletRequest("POST", "/api/v1/auth/forgot-password"))).isTrue();
+        assertThat(matcher.matches(new MockHttpServletRequest("POST", "/api/v1/auth/reset-password"))).isTrue();
+
+        assertThat(matcher.matches(new MockHttpServletRequest("POST", "/api/v1/auth/logout-all"))).isFalse();
+        assertThat(matcher.matches(new MockHttpServletRequest("POST", "/api/v1/auth/verify-email"))).isFalse();
+        assertThat(matcher.matches(new MockHttpServletRequest("POST", "/api/v1/auth/verify-email/resend"))).isFalse();
+        assertThat(matcher.matches(new MockHttpServletRequest("POST", "/api/v1/users/me/set-password"))).isFalse();
+    }
 }

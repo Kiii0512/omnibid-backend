@@ -87,7 +87,7 @@ Phương thức entity chỉ đổi trạng thái của chính nó và ném `Bus
 **không bao giờ** đưa HIDDEN về AVAILABLE (BR-16); `markSold()` trên sản phẩm HIDDEN giữ HIDDEN.
 
 ## 5. Khóa dòng và đồng thời (mục 5.2, Thiết kế)
-1. Ghi trên phiên/đơn/sản phẩm: `@Transactional` + `SELECT … FOR UPDATE` (`@Lock(PESSIMISTIC_WRITE)`), kiểm tra lại mọi điều kiện **sau** khi giữ khóa.
+1. Ghi trên phiên/đơn/sản phẩm: `@Transactional` + `SELECT … FOR UPDATE` bằng `nativeQuery = true` thuần (không kèm `OF <alias>` để tương thích đồng thời TiDB Cloud và MySQL 8; lock timeout 5s đặt ở session HikariCP `SET SESSION innodb_lock_wait_timeout = 5`), kiểm tra lại mọi điều kiện **sau** khi giữ khóa.
 2. Thứ tự khóa cố định **auctions → orders → products**, cùng bảng theo **id tăng dần**. **Không** khóa `users` (bỏ mọi `FOR SHARE`/`findByIdForUpdate` trên users).
 3. Đặt giá: khóa dòng auction → kiểm tra status ACTIVE, `now < endTime`, người đặt ≠ seller (409 SELF_BID_NOT_ALLOWED), người đặt ≠ highestBidder (ALREADY_LEADING), `amount ≥ minNextBid` (BID_TOO_LOW + details) → insert bid → cập nhật auction. Trạng thái tài khoản người đặt lấy từ User do JWT Filter nạp trong **cùng request** (không đọc lại, không khóa). Bỏ bước khóa/sửa các Bid LEADING cũ.
 4. Chốt phiên & hủy phiên: khóa cùng dòng auction, kiểm tra lại trạng thái trước khi ghi → mọi bid đến sau bị từ chối.

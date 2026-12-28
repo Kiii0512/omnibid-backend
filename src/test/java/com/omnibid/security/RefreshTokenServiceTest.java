@@ -196,4 +196,45 @@ class RefreshTokenServiceTest {
                 .extracting(ex -> ((BusinessException) ex).getCode())
                 .isEqualTo(ErrorCode.FORBIDDEN);
     }
+
+    @Test
+    @DisplayName("revokeByRawTokenIfPresent thu hồi toàn bộ family_id của thiết bị hiện tại (kể cả khi token đã rotate/revoke) và không ảnh hưởng thiết bị khác")
+    void revokeByRawTokenIfPresent_RevokesWholeFamilyOnly() {
+        String rawDeviceA = "device-a-token";
+        String hashDeviceA = RefreshTokenService.hashToken(rawDeviceA);
+        RefreshToken tokenDeviceA = RefreshToken.builder()
+                .id(11L)
+                .userId(10L)
+                .familyId("fam-device-a")
+                .tokenHash(hashDeviceA)
+                .expiresAt(NOW.plus(Duration.ofDays(5)))
+                .revokedAt(NOW.minusSeconds(30))
+                .replacedByHash("newer-hash-in-fam-a")
+                .build();
+
+        when(refreshTokenRepository.findByTokenHashForUpdate(hashDeviceA)).thenReturn(Optional.of(tokenDeviceA));
+
+        refreshTokenService.revokeByRawTokenIfPresent(rawDeviceA);
+
+        verify(refreshTokenRepository).findByTokenHashForUpdate(hashDeviceA);
+        verify(refreshTokenRepository).revokeAllActiveByFamilyId("fam-device-a", NOW);
+        verify(refreshTokenRepository, never()).revokeAllActiveByUserId(any(), any());
+    }
+
+    @Test
+    @DisplayName("revokeByRawTokenIfPresent idempotent khi thiếu token hoặc token không tồn tại trong DB")
+    void revokeByRawTokenIfPresent_MissingOrUnknownToken_NoOp() {
+        refreshTokenService.revokeByRawTokenIfPresent(null);
+        refreshTokenService.revokeByRawTokenIfPresent("   ");
+
+        String unknownRaw = "unknown-token";
+        String unknownHash = RefreshTokenService.hashToken(unknownRaw);
+        when(refreshTokenRepository.findByTokenHashForUpdate(unknownHash)).thenReturn(Optional.empty());
+
+        refreshTokenService.revokeByRawTokenIfPresent(unknownRaw);
+
+        verify(refreshTokenRepository, times(1)).findByTokenHashForUpdate(unknownHash);
+        verify(refreshTokenRepository, never()).revokeAllActiveByFamilyId(any(), any());
+        verify(refreshTokenRepository, never()).revokeAllActiveByUserId(any(), any());
+    }
 }

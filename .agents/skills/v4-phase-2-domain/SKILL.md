@@ -35,7 +35,7 @@ Xóa toàn bộ lớp Watchlist, Shipment/ShipmentEvent, AuditLog/AuditService v
 
 ## 4. Repository
 - Bỏ: `UserRepository.findByIdForUpdate`, `checkCurrentStatus` (LOCK IN SHARE MODE); `BidRepository` các truy vấn theo status; `PaymentRepository.findByTransactionRef*`, `existsByOrderIdAndStatus(PENDING)`, `findByStatusAndCreatedAt…`.
-- Thêm/giữ khóa (`PESSIMISTIC_WRITE` + lock timeout 5000): `AuctionRepository.findByIdForUpdate`, `findAllByIdInForUpdateOrderByIdAsc(List<Long>)`; `OrderRepository` tương tự; `ProductRepository.findByIdForUpdate`, `findAllByIdInForUpdateOrderByIdAsc`.
+- Thêm/giữ khóa bi quan bằng `nativeQuery = true` với `SELECT * FROM <table> ... FOR UPDATE` thuần (không dùng JPQL `@Lock`/`@QueryHints` để tránh `FOR UPDATE OF <alias>` trên TiDB Cloud; lock timeout 5s đặt ở session HikariCP `SET SESSION innodb_lock_wait_timeout = 5`): `AuctionRepository.findByIdForUpdate`, `findAllByIdInForUpdateOrderByIdAsc(List<Long>)`; `OrderRepository` tương tự; `ProductRepository.findByIdForUpdate`, `findAllByIdInForUpdateOrderByIdAsc`.
 - Truy vấn quét trả id: `findIdsByStatusAndStartTimeLessThanEqual`, `findIdsByStatusAndEndTimeLessThanEqual`, `findIdsByStatusAndPaymentDeadlineLessThan`, `findIdsByStatusAndConfirmDeadlineLessThan`.
 - `BidRepository`: `existsByAuctionId`, `findByAuctionId(Pageable)`, `findByBidderId(Long, Pageable)`, `findByBidderIdAndAuctionId(...)`, `countByAuctionId`.
 - `PaymentRepository`: `findByOrderIdAndIdempotencyKey`, `findMaxAttemptNo(orderId)`, `findByOrderId(Long, Pageable)`, `existsByOrderIdAndStatus(SUCCESS)`.

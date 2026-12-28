@@ -11,6 +11,7 @@ public enum ErrorCode {
     // 400 Bad Request
     VALIDATION_ERROR(HttpStatus.BAD_REQUEST, "Dữ liệu đầu vào không hợp lệ"),
     INVALID_IMAGE(HttpStatus.BAD_REQUEST, "Tệp ảnh không hợp lệ"),
+    INVALID_OR_EXPIRED_OTP(HttpStatus.BAD_REQUEST, "Mã xác nhận không đúng hoặc đã hết hạn"),
 
     // 401 Unauthorized
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "Chưa xác thực hoặc phiên đăng nhập không hợp lệ"),
@@ -18,6 +19,7 @@ public enum ErrorCode {
     // 403 Forbidden
     FORBIDDEN(HttpStatus.FORBIDDEN, "Bạn không có quyền thực hiện hành động này"),
     ACCOUNT_BANNED(HttpStatus.FORBIDDEN, "Tài khoản đã bị khóa"),
+    EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "Vui lòng xác minh email trước khi thực hiện thao tác này"),
 
     // 404 Not Found
     NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy tài nguyên"),
@@ -36,6 +38,8 @@ public enum ErrorCode {
     CATEGORY_IN_USE(HttpStatus.CONFLICT, "Danh mục đang có sản phẩm, không thể xóa"),
     ORDER_EXPIRED(HttpStatus.CONFLICT, "Đơn hàng đã quá hạn thanh toán"),
     ORDER_CANCELLED(HttpStatus.CONFLICT, "Đơn hàng đã bị hủy"),
+    OAUTH_EMAIL_CONFLICT_UNVERIFIED(HttpStatus.CONFLICT, "Email này đã được đăng ký nhưng chưa xác minh. Vui lòng đăng nhập bằng mật khẩu hoặc đặt lại mật khẩu qua OTP email trước."),
+    PASSWORD_ALREADY_SET(HttpStatus.CONFLICT, "Tài khoản đã có mật khẩu, vui lòng sử dụng chức năng đổi mật khẩu"),
     CONFLICT(HttpStatus.CONFLICT, "Xung đột dữ liệu, vui lòng thử lại"),
 
     // 413 Payload Too Large
@@ -48,7 +52,10 @@ public enum ErrorCode {
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Đã xảy ra lỗi hệ thống"),
 
     // 502 Bad Gateway
-    IMAGE_UPLOAD_FAILED(HttpStatus.BAD_GATEWAY, "Không thể tải ảnh lên dịch vụ lưu trữ");
+    IMAGE_UPLOAD_FAILED(HttpStatus.BAD_GATEWAY, "Không thể tải ảnh lên dịch vụ lưu trữ"),
+
+    // 503 Service Unavailable
+    SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Dịch vụ tạm thời chưa được cấu hình");
 
     private final HttpStatus status;
     private final String defaultMessage;

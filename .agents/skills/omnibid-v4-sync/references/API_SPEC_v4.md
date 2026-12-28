@@ -17,10 +17,17 @@ Cột "Quyền": vai trò được gọi; ngoặc là điều kiện sở hữu 
 |---|---|---|---|---|---|
 | 1 | POST | /auth/register | Public | fullName, email, password, phoneNumber | 201 |
 | 2 | POST | /auth/login | Public | email, password | 200 |
-| 3 | POST | /auth/logout | USER, ADMIN | — | 200 |
+| 2b | POST | /auth/google | Public | idToken | 200 |
+| 3 | POST | /auth/logout | Public (Cookie) | — | 200 |
+| 3b | POST | /auth/logout-all | USER, ADMIN | — | 200 |
+| 3c | POST | /auth/verify-email | USER, ADMIN | code (6 chữ số) | 200 |
+| 3d | POST | /auth/verify-email/resend | USER, ADMIN | — | 200 |
+| 3e | POST | /auth/forgot-password | Public | email | 200 |
+| 3f | POST | /auth/reset-password | Public | email, code, newPassword | 200 |
 | 4 | GET | /users/me | USER, ADMIN | — | 200 |
 | 5 | PATCH | /users/me | USER, ADMIN | fullName, phoneNumber, address (**không** có avatarUrl, không đổi email) | 200 |
 | 6 | PATCH | /users/me/password | USER, ADMIN | currentPassword, newPassword, confirmPassword | 200 |
+| 6b | POST | /users/me/set-password | USER, ADMIN | newPassword, confirmPassword | 200 |
 | 7 | POST | /users/me/avatar | USER, ADMIN | multipart: `file` (JPG/JPEG/PNG/WEBP, ≤5 MB) | **200** |
 
 ### 2.2 Danh mục, sản phẩm (8)

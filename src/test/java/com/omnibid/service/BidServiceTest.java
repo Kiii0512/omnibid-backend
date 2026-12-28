@@ -117,7 +117,7 @@ class BidServiceTest {
     }
 
     @Test
-    @DisplayName("Đặt giá đầu tiên thành công: không truy vấn users, phát AuctionEvent BID_PLACED")
+    @DisplayName("Đặt giá đầu tiên thành công: kiểm tra email đã xác minh (không khóa users), phát AuctionEvent BID_PLACED")
     void placeBid_FirstBid_Success() {
         BidRequest request = new BidRequest(BigDecimal.valueOf(100));
         Bid savedBid = Bid.builder()
@@ -127,7 +127,9 @@ class BidServiceTest {
                 .amount(BigDecimal.valueOf(100))
                 .createdAt(NOW)
                 .build();
+        User verifiedBidder = User.builder().id(2L).emailVerifiedAt(NOW.minus(1, ChronoUnit.DAYS)).build();
 
+        when(userRepository.findById(2L)).thenReturn(Optional.of(verifiedBidder));
         when(auctionRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(sampleAuction));
         when(productRepository.findById(10L)).thenReturn(Optional.of(sampleProduct));
         when(bidRepository.save(any(Bid.class))).thenReturn(savedBid);
@@ -142,7 +144,8 @@ class BidServiceTest {
         assertEquals(1, response.bidCount());
         assertEquals(BigDecimal.valueOf(110), response.minNextBid());
 
-        verifyNoInteractions(userRepository);
+        verify(userRepository).findById(2L);
+        verifyNoMoreInteractions(userRepository);
         verify(notificationService, never()).notify(any(), any(), any(), any(), any(), any());
 
         ArgumentCaptor<AuctionEvent> eventCaptor = ArgumentCaptor.forClass(AuctionEvent.class);
@@ -471,5 +474,19 @@ class BidServiceTest {
         assertFalse(item.leading());
         assertNull(item.orderId());
         verifyNoInteractions(orderRepository);
+    }
+
+    @Test
+    @DisplayName("placeBid: người đặt chưa xác minh email -> 403 EMAIL_NOT_VERIFIED, không khóa phiên")
+    void placeBid_UnverifiedEmail_ThrowsEmailNotVerified() {
+        User unverifiedBidder = User.builder().id(2L).emailVerifiedAt(null).build();
+        when(userRepository.findById(2L)).thenReturn(Optional.of(unverifiedBidder));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> bidService.placeBid(100L, 2L, "Bidder Two", new BidRequest(BigDecimal.valueOf(110))));
+
+        assertEquals(ErrorCode.EMAIL_NOT_VERIFIED, ex.getCode());
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
+        verifyNoInteractions(auctionRepository);
     }
 }

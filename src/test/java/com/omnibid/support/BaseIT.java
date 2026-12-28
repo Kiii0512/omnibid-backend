@@ -6,6 +6,7 @@ import com.omnibid.enums.UserRole;
 import com.omnibid.enums.UserStatus;
 import com.omnibid.scheduler.AuctionScheduler;
 import com.omnibid.scheduler.OrderScheduler;
+import com.omnibid.security.ForgotPasswordIpLimiter;
 import com.omnibid.security.LoginAttemptLimiter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -41,6 +42,9 @@ public abstract class BaseIT {
     protected LoginAttemptLimiter loginAttemptLimiter;
 
     @Autowired
+    protected ForgotPasswordIpLimiter forgotPasswordIpLimiter;
+
+    @Autowired
     protected OrderScheduler orderScheduler;
 
     @Autowired
@@ -63,8 +67,11 @@ public abstract class BaseIT {
         gateway.reset();
         fakeImageStorageService.reset();
         loginAttemptLimiter.clear();
+        forgotPasswordIpLimiter.clear();
 
         jdbcTemplate.execute("SET FOREIGN_KEY_CHECKS = 0");
+        jdbcTemplate.execute("TRUNCATE TABLE auth_action_tokens");
+        jdbcTemplate.execute("TRUNCATE TABLE user_oauth_accounts");
         jdbcTemplate.execute("TRUNCATE TABLE refresh_tokens");
         jdbcTemplate.execute("TRUNCATE TABLE notifications");
         jdbcTemplate.execute("TRUNCATE TABLE payments");
