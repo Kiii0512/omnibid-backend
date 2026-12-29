@@ -27,18 +27,51 @@ public class SmtpEmailService implements EmailService {
     @Override
     public void sendOtpEmail(String toEmail, String recipientName, AuthActionTokenType tokenType, String code, long ttlMinutes) {
         OtpEmailTemplate.RenderedEmail rendered = OtpEmailTemplate.render(recipientName, tokenType, code, ttlMinutes);
+        sendHtmlEmail(toEmail, rendered.subject(), rendered.plainText(), rendered.html(), tokenType + " OTP");
+    }
 
+    @Override
+    public boolean sendWinnerPaymentEmail(WinnerPaymentEmailPayload payload) {
+        NotificationEmailTemplate.RenderedEmail rendered = NotificationEmailTemplate.renderWinnerPayment(payload);
+        return sendHtmlEmail(payload.toEmail(), rendered.subject(), rendered.plainText(), rendered.html(),
+                "WINNER_PAYMENT order#" + payload.orderId());
+    }
+
+    @Override
+    public boolean sendAccountWarningEmail(AccountModerationEmailPayload payload) {
+        NotificationEmailTemplate.RenderedEmail rendered = NotificationEmailTemplate.renderAccountWarning(payload);
+        return sendHtmlEmail(payload.toEmail(), rendered.subject(), rendered.plainText(), rendered.html(),
+                "ACCOUNT_WARNING " + payload.warningCount() + "/" + payload.maxWarningsBeforeBan());
+    }
+
+    @Override
+    public boolean sendAccountBannedEmail(AccountModerationEmailPayload payload) {
+        NotificationEmailTemplate.RenderedEmail rendered = NotificationEmailTemplate.renderAccountBanned(payload);
+        return sendHtmlEmail(payload.toEmail(), rendered.subject(), rendered.plainText(), rendered.html(),
+                "ACCOUNT_BANNED");
+    }
+
+    @Override
+    public boolean sendLeaderEndingSoonEmail(LeaderEndingSoonEmailPayload payload) {
+        NotificationEmailTemplate.RenderedEmail rendered = NotificationEmailTemplate.renderLeaderEndingSoon(payload);
+        return sendHtmlEmail(payload.toEmail(), rendered.subject(), rendered.plainText(), rendered.html(),
+                "LEADER_ENDING_SOON auction#" + payload.auctionId());
+    }
+
+    private boolean sendHtmlEmail(String toEmail, String subject, String plainText, String html, String logLabel) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
             helper.setFrom(appProperties.getMail().getFrom());
             helper.setTo(toEmail);
-            helper.setSubject(rendered.subject());
-            helper.setText(rendered.plainText(), rendered.html());
+            helper.setSubject(subject);
+            helper.setText(plainText, html);
             mailSender.send(message);
-            log.info("Sent {} OTP email via SMTP to {}", tokenType, toEmail);
+            log.info("Sent {} email via SMTP to {}", logLabel, toEmail);
+            return true;
         } catch (MessagingException | MailException ex) {
-            log.error("Failed to send {} OTP email via SMTP to {}: {}", tokenType, toEmail, ex.getMessage());
+            log.error("Failed to send {} email via SMTP to {}: {}", logLabel, toEmail, ex.getMessage());
+            return false;
         }
     }
 }

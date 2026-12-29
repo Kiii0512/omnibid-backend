@@ -1,5 +1,6 @@
 package com.omnibid.controller.admin;
 
+import com.omnibid.config.AppProperties;
 import com.omnibid.repository.AuctionRepository;
 import com.omnibid.repository.CategoryRepository;
 import com.omnibid.repository.OrderRepository;
@@ -8,10 +9,12 @@ import com.omnibid.repository.ProductImageRepository;
 import com.omnibid.repository.ProductRepository;
 import com.omnibid.repository.ReportRepository;
 import com.omnibid.repository.UserRepository;
+import com.omnibid.repository.UserStrikeRepository;
 import com.omnibid.security.RefreshTokenService;
 import com.omnibid.service.CategoryService;
 import com.omnibid.service.NotificationService;
 import com.omnibid.service.ReportService;
+import com.omnibid.service.UserStrikeService;
 import com.omnibid.service.WebSocketPublisher;
 import com.omnibid.service.admin.AdminAuctionService;
 import com.omnibid.service.admin.AdminOrderService;
@@ -46,6 +49,7 @@ class AdminModuleWiringTest {
         @Bean PaymentRepository paymentRepository() { return Mockito.mock(PaymentRepository.class); }
         @Bean AuctionRepository auctionRepository() { return Mockito.mock(AuctionRepository.class); }
         @Bean UserRepository userRepository() { return Mockito.mock(UserRepository.class); }
+        @Bean UserStrikeRepository userStrikeRepository() { return Mockito.mock(UserStrikeRepository.class); }
         @Bean ReportRepository reportRepository() { return Mockito.mock(ReportRepository.class); }
         @Bean CategoryRepository categoryRepository() { return Mockito.mock(CategoryRepository.class); }
         @Bean NotificationService notificationService() { return Mockito.mock(NotificationService.class); }
@@ -53,6 +57,8 @@ class AdminModuleWiringTest {
         @Bean RefreshTokenService refreshTokenService() { return Mockito.mock(RefreshTokenService.class); }
         @Bean CategoryService categoryService() { return Mockito.mock(CategoryService.class); }
         @Bean ReportService reportService() { return Mockito.mock(ReportService.class); }
+        @Bean UserStrikeService userStrikeService() { return Mockito.mock(UserStrikeService.class); }
+        @Bean AppProperties appProperties() { return new AppProperties(); }
         @Bean Clock clock() { return Clock.systemUTC(); }
     }
 

@@ -27,15 +27,15 @@ UTC đồng bộ ba lớp:
 ## 3. Khác biệt cột theo bảng (mã hiện tại → v4)
 | Bảng | Thay đổi |
 |---|---|
-| users | + `avatar_public_id VARCHAR(255) NULL`, + `token_version INT NOT NULL DEFAULT 0`; thời gian DATETIME(3) |
+| users | + `avatar_public_id VARCHAR(255) NULL`, + `token_version INT NOT NULL DEFAULT 0`; V5 thêm `email_verified_at` + cho phép `password_hash`/`phone_number` NULL; V8 thêm `warning_count INT NOT NULL DEFAULT 0`, `banned_at DATETIME(3) NULL`, `ban_reason VARCHAR(500) NULL`; bảng phụ V8: `user_auction_views`, `user_strikes` |
 | categories | `icon_url VARCHAR(500)` → `icon VARCHAR(50)` (tên icon lucide-react); V6 thêm `is_system TINYINT(1) NOT NULL DEFAULT 0` + seed `"Khác"` (`slug = 'khac'`, `is_system = 1`); V7 thêm `parent_id BIGINT NULL` (FK tự tham chiếu `ON DELETE RESTRICT`), `display_order INT NOT NULL DEFAULT 0`, index `(parent_id, display_order)` và seed chuẩn 51 danh mục 2 cấp (9 cha thường + `khac` + 41 con) |
 | products | cột `condition` → **`item_condition`** (thuộc tính Java/JSON vẫn là `condition`); enum condition bỏ `USED`; enum status bỏ `REMOVED`; V6 thêm `custom_category_name VARCHAR(100) NULL` |
 | product_images | `public_id` → **NOT NULL** |
-| auctions | DECIMAL(15,0); bỏ cột `version`; + `active_product_id` cột sinh STORED + `UNIQUE uq_auctions_active_product` (BR-15); + `updated_at` |
+| auctions | DECIMAL(15,0); bỏ cột `version`; + `active_product_id` cột sinh STORED + `UNIQUE uq_auctions_active_product` (BR-15); + `updated_at`; V8 thêm `ending_soon_notified_at DATETIME(3) NULL`; V9 thêm `leader_ending_soon_email_sent_at DATETIME(3) NULL` + index `idx_auctions_leader_ending_soon (status, leader_ending_soon_email_sent_at, end_time)` |
 | bids | **bỏ** `status`, `invalid_reason`; giữ `UNIQUE (auction_id, amount)`; index `(auction_id, created_at)` |
-| orders | bỏ `delivered_at`, `reminder_24h_sent_at`, `reminder_2h_sent_at`; + `tracking_code VARCHAR(50)`, + `shipped_at` |
+| orders | bỏ `delivered_at`, `reminder_24h_sent_at`, `reminder_2h_sent_at`; + `tracking_code VARCHAR(50)`, + `shipped_at`; V8 thêm `winner_email_sent_at DATETIME(3) NULL` |
 | payments | method chỉ `MOCK_CARD`; status chỉ `SUCCESS`/`FAILED` (bỏ PENDING); bỏ `transaction_ref`, `pending_order_id` |
-| notifications | type ∈ `OUTBID, AUCTION_RESULT, AUCTION_CANCELLED, ORDER_UPDATE, REPORT_RESOLVED`; `ref_type` ∈ AUCTION/ORDER/REPORT |
+| notifications | V8 mở rộng `type` ∈ `OUTBID, AUCTION_RESULT, AUCTION_CANCELLED, ORDER_UPDATE, REPORT_RESOLVED, AUCTION_ENDING_SOON, ACCOUNT_WARNING, ACCOUNT_BANNED`; `ref_type` ∈ AUCTION/ORDER/REPORT/USER |
 | reports | bỏ `report_type`, `action`; `order_id` → **`reported_order_id`**; CHECK ≥ 1 trong 3 cột đối tượng |
 
 ## 4. Cột sinh (generated) trong JPA

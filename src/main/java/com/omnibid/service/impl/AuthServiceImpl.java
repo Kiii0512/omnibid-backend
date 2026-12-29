@@ -2,6 +2,7 @@ package com.omnibid.service.impl;
 
 import com.omnibid.common.BusinessException;
 import com.omnibid.common.ErrorCode;
+import com.omnibid.config.AppProperties;
 import com.omnibid.dto.auth.ForgotPasswordRequest;
 import com.omnibid.dto.auth.GoogleLoginRequest;
 import com.omnibid.dto.auth.LoginRequest;
@@ -27,8 +28,8 @@ import com.omnibid.security.LoginAttemptLimiter;
 import com.omnibid.security.OtpService;
 import com.omnibid.security.RefreshTokenService;
 import com.omnibid.service.AuthService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -43,7 +44,6 @@ import java.util.Optional;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
     private static final String INVALID_CREDENTIALS_MESSAGE = "Email hoặc mật khẩu không đúng";
@@ -61,7 +61,55 @@ public class AuthServiceImpl implements AuthService {
     private final GoogleIdTokenVerifier googleIdTokenVerifier;
     private final OtpService otpService;
     private final ApplicationEventPublisher eventPublisher;
+    private final AppProperties appProperties;
     private final Clock clock;
+
+    @Autowired
+    public AuthServiceImpl(
+            UserRepository userRepository,
+            UserOAuthAccountRepository userOAuthAccountRepository,
+            PasswordEncoder passwordEncoder,
+            JwtTokenProvider jwtTokenProvider,
+            LoginAttemptLimiter loginAttemptLimiter,
+            ForgotPasswordIpLimiter forgotPasswordIpLimiter,
+            RefreshTokenService refreshTokenService,
+            GoogleIdTokenVerifier googleIdTokenVerifier,
+            OtpService otpService,
+            ApplicationEventPublisher eventPublisher,
+            AppProperties appProperties,
+            Clock clock
+    ) {
+        this.userRepository = userRepository;
+        this.userOAuthAccountRepository = userOAuthAccountRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtTokenProvider = jwtTokenProvider;
+        this.loginAttemptLimiter = loginAttemptLimiter;
+        this.forgotPasswordIpLimiter = forgotPasswordIpLimiter;
+        this.refreshTokenService = refreshTokenService;
+        this.googleIdTokenVerifier = googleIdTokenVerifier;
+        this.otpService = otpService;
+        this.eventPublisher = eventPublisher;
+        this.appProperties = appProperties;
+        this.clock = clock;
+    }
+
+    public AuthServiceImpl(
+            UserRepository userRepository,
+            UserOAuthAccountRepository userOAuthAccountRepository,
+            PasswordEncoder passwordEncoder,
+            JwtTokenProvider jwtTokenProvider,
+            LoginAttemptLimiter loginAttemptLimiter,
+            ForgotPasswordIpLimiter forgotPasswordIpLimiter,
+            RefreshTokenService refreshTokenService,
+            GoogleIdTokenVerifier googleIdTokenVerifier,
+            OtpService otpService,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock
+    ) {
+        this(userRepository, userOAuthAccountRepository, passwordEncoder, jwtTokenProvider, loginAttemptLimiter,
+                forgotPasswordIpLimiter, refreshTokenService, googleIdTokenVerifier, otpService, eventPublisher,
+                new AppProperties(), clock);
+    }
 
     @Override
     @Transactional
@@ -119,7 +167,7 @@ public class AuthServiceImpl implements AuthService {
         }
 
         if (user.isBanned()) {
-            throw new BusinessException(ErrorCode.ACCOUNT_BANNED);
+            throw new BusinessException(ErrorCode.ACCOUNT_BANNED, user.bannedMessage());
         }
 
         loginAttemptLimiter.recordSuccess(normalizedEmail, clientIp);
@@ -137,7 +185,7 @@ public class AuthServiceImpl implements AuthService {
 
         User user = resolveOrCreateGoogleUser(googleUser, normalizedEmail);
         if (user.isBanned()) {
-            throw new BusinessException(ErrorCode.ACCOUNT_BANNED);
+            throw new BusinessException(ErrorCode.ACCOUNT_BANNED, user.bannedMessage());
         }
 
         LoginResponse response = buildLoginResponse(user);
@@ -270,7 +318,7 @@ public class AuthServiceImpl implements AuthService {
                 throw new BusinessException(ErrorCode.OAUTH_EMAIL_CONFLICT_UNVERIFIED);
             }
             if (existingUser.isBanned()) {
-                throw new BusinessException(ErrorCode.ACCOUNT_BANNED);
+                throw new BusinessException(ErrorCode.ACCOUNT_BANNED, existingUser.bannedMessage());
             }
             linkGoogleAccountSafely(existingUser.getId(), googleUser.sub(), normalizedEmail);
             return existingUser;
@@ -358,6 +406,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private UserProfileResponse mapToProfile(User user) {
+        int maxWarnings = appProperties != null ? Math.max(1, appProperties.getModeration().getMaxWarningsBeforeBan()) : 3;
         return new UserProfileResponse(
                 user.getId(),
                 user.getFullName(),
@@ -369,7 +418,11 @@ public class AuthServiceImpl implements AuthService {
                 user.getStatus(),
                 user.getCreatedAt(),
                 user.isEmailVerified(),
-                user.hasPassword()
+                user.hasPassword(),
+                user.getWarningCount(),
+                maxWarnings,
+                user.getBannedAt(),
+                user.getBanReason()
         );
     }
 

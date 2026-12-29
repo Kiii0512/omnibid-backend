@@ -169,6 +169,43 @@ public final class NotificationTemplates {
         return "Báo cáo #" + reportId + " đã được quản trị viên xử lý. Ghi chú: " + resolvedNote + ".";
     }
 
+    // 6. AUCTION_ENDING_SOON
+    public static String auctionEndingSoonTitle(String productTitle) {
+        if (productTitle == null || productTitle.isBlank()) {
+            return "Phiên đấu giá sắp kết thúc";
+        }
+        return "Phiên đấu giá sắp kết thúc: " + productTitle;
+    }
+
+    public static String auctionEndingSoonContent(Long auctionId, String productTitle, Instant endTime) {
+        String label = (productTitle != null && !productTitle.isBlank())
+                ? "\"" + productTitle + "\" (#" + auctionId + ")"
+                : "phiên #" + auctionId;
+        String timePart = endTime != null ? " lúc " + formatDateTime(endTime) : "";
+        return "Phiên đấu giá " + label + " sắp kết thúc" + timePart + ". Đừng bỏ lỡ cơ hội đặt giá!";
+    }
+
+    // 7. ACCOUNT_WARNING
+    public static String accountWarningTitle(int warningCount, int maxWarnings) {
+        return "Cảnh báo tài khoản (" + warningCount + "/" + maxWarnings + ")";
+    }
+
+    public static String accountWarningContent(int warningCount, int maxWarnings, String reasonDetail) {
+        String detail = (reasonDetail != null && !reasonDetail.isBlank()) ? reasonDetail : "Vi phạm quy định giao dịch";
+        return "Tài khoản của bạn vừa nhận cảnh báo " + warningCount + "/" + maxWarnings
+                + " (" + detail + "). Tài khoản sẽ tự động bị khóa khi đạt " + maxWarnings + "/" + maxWarnings + " cảnh báo.";
+    }
+
+    // 8. ACCOUNT_BANNED
+    public static String accountBannedTitle() {
+        return "Tài khoản đã bị khóa";
+    }
+
+    public static String accountBannedContent(String banReason) {
+        String reason = (banReason != null && !banReason.isBlank()) ? banReason : "Vi phạm quy định hệ thống";
+        return "Tài khoản của bạn đã bị khóa. Lý do: " + reason + ".";
+    }
+
     public static TemplateResult forType(NotificationType type) {
         if (type == null) {
             return new TemplateResult("Thông báo hệ thống", "Bạn có thông báo mới.");
@@ -179,6 +216,9 @@ public final class NotificationTemplates {
             case AUCTION_CANCELLED -> new TemplateResult(auctionCancelledTitle("Hủy phiên"), auctionCancelledContent(1L, "Hủy phiên"));
             case ORDER_UPDATE -> new TemplateResult(orderCompletedTitle(1L), orderCompletedContent(1L));
             case REPORT_RESOLVED -> new TemplateResult(reportResolvedTitle(1L, ReportStatus.RESOLVED), reportResolvedContent(1L, "Đã xử lý vi phạm"));
+            case AUCTION_ENDING_SOON -> new TemplateResult(auctionEndingSoonTitle("Sản phẩm mẫu"), auctionEndingSoonContent(1L, "Sản phẩm mẫu", Instant.now()));
+            case ACCOUNT_WARNING -> new TemplateResult(accountWarningTitle(1, 3), accountWarningContent(1, 3, "Đơn hàng #1 quá hạn thanh toán"));
+            case ACCOUNT_BANNED -> new TemplateResult(accountBannedTitle(), accountBannedContent("Đạt 3/3 cảnh báo"));
         };
     }
 }

@@ -22,7 +22,7 @@ Danh sách khởi tạo từ phân tích chênh lệch; agent bổ sung chi ti�
 | STOMP `/ws-auction` (SockJS), `/topic/auction/{id}` | STOMP `/ws` (WebSocket thuần), `/topic/auctions/{id}`, payload `AuctionEvent` |
 
 ## Endpoint mới
-`POST /auth/logout`, `POST /auth/logout-all`, `POST /auth/google`, `POST /auth/verify-email`, `POST /auth/verify-email/resend`, `POST /auth/forgot-password`, `POST /auth/reset-password`, `POST /users/me/set-password`, `GET /admin/products/{id}`, `GET /admin/auctions`, `GET /admin/auctions/{id}`, `GET /admin/orders/{id}`, `GET /admin/reports/{id}`.
+`POST /auth/logout`, `POST /auth/logout-all`, `POST /auth/google`, `POST /auth/verify-email`, `POST /auth/verify-email/resend`, `POST /auth/forgot-password`, `POST /auth/reset-password`, `POST /users/me/set-password`, `GET /auctions/recommended`, `POST /auctions/{id}/view`, `GET /me/strikes`, `GET /admin/users/{id}/strikes`, `POST /admin/users/{id}/strikes`, `POST /admin/users/{id}/strikes/{strikeId}/revoke`, `GET /admin/products/{id}`, `GET /admin/auctions`, `GET /admin/auctions/{id}`, `GET /admin/orders/{id}`, `GET /admin/reports/{id}`.
 
 ## Endpoint bị bỏ
 `GET /categories/{id}`, `GET /products`, `GET /products/mine/summary`, `PATCH /products/{id}/images/{imageId}/primary`, `GET /bids/mine/summary`,
@@ -73,8 +73,17 @@ Danh sách khởi tạo từ phân tích chênh lệch; agent bổ sung chi ti�
   - `GET /api/v1/admin/categories`: trả `Page<AdminCategory>` (`{ id, name, slug, icon, isSystem, productCount, parentId, displayOrder, childCount, activeAuctionCount }`), hỗ trợ `keyword`, phân trang và sắp xếp.
   - `POST /api/v1/admin/categories` (201) và `PUT /api/v1/admin/categories/{id}` (200): nhận `{ name, slug?, icon?, parentId?, displayOrder? }` (`icon` ≤ 50 ký tự `^[a-z0-9-]+$`, `displayOrder` ≥ 0 mặc định `0` khi tạo và giữ nguyên nếu `null` khi sửa), trả `AdminCategory`; slug trùng → 400 `VALIDATION_ERROR` kèm `details.fields.slug`; cấp 3 → 400 `CATEGORY_MAX_DEPTH_EXCEEDED`; tự trỏ mình/hạ cấp cha có con → 400 `CATEGORY_INVALID_PARENT`; gắn cha/con cho `Khác` → 409 `SYSTEM_CATEGORY_HIERARCHY_NOT_ALLOWED`.
   - `DELETE /api/v1/admin/categories/{id}`: trả 200 `data: null`; danh mục hệ thống → 409 `SYSTEM_CATEGORY_CANNOT_BE_DELETED`; còn danh mục con → 409 `CATEGORY_HAS_CHILDREN`; còn sản phẩm → 409 `CATEGORY_IN_USE`.
-- **Thông báo (Phase 7)**:
-  - Chỉ còn 5 loại `NotificationType`: `OUTBID`, `AUCTION_RESULT`, `AUCTION_CANCELLED`, `ORDER_UPDATE`, `REPORT_RESOLVED`. Tiền trong nội dung định dạng `520.000 ₫`, thời gian theo `+07:00`. Không gửi cho ADMIN.
+- **Thông báo (Phase 7 + Đợt 3a)**:
+  - `NotificationType` gồm 8 giá trị: `OUTBID`, `AUCTION_RESULT`, `AUCTION_CANCELLED`, `ORDER_UPDATE`, `REPORT_RESOLVED`, `AUCTION_ENDING_SOON`, `ACCOUNT_WARNING`, `ACCOUNT_BANNED`. Tiền trong nội dung định dạng `520.000 ₫`, thời gian theo `+07:00`. Không gửi cho ADMIN.
+  - `AuctionScheduler` định kỳ gửi `AUCTION_ENDING_SOON` 1 lần (`auctions.ending_soon_notified_at`) trước `app.auction.ending-soon-minutes` (mặc định 30 phút) cho bidder & viewer 3 ngày gần nhất (loại seller/user khóa), đồng thời gửi email yêu cầu thanh toán cho người thắng phiên sau COMMIT (`orders.winner_email_sent_at`).
+- **Đề xuất trang chủ & Tracking (Đợt 3a)**:
+  - `POST /api/v1/auctions/{id}/view` (public, trả `204`, `404` nếu phiên không tồn tại): ghi nhận vào `user_auction_views` khi đã đăng nhập (bỏ qua seller), chống spam F5 trong 30 giây.
+  - `GET /api/v1/auctions/recommended?limit=8&seed=...` (public, `limit` trong `1..24`): trả `{ mode: "RANDOM" | "PERSONALIZED", items: RecommendedAuctionItem[] }` (toàn bộ field `AuctionSummary` + `reasonCode`, `reasonLabel`, `score`).
+- **Cảnh báo & Tự khóa tài khoản (Đợt 3a)**:
+  - Đơn quá hạn (`OrderLifecycleSupport.expireOne`) tự ghi nhận strike `UNPAID_ORDER_EXPIRED`; đạt `app.moderation.max-warnings-before-ban` (mặc định 3) tự khóa `BANNED`, lưu `bannedAt`/`banReason`, tăng `token_version`, thu hồi toàn bộ `refresh_tokens` và gửi thông báo + email sau COMMIT.
+  - `GET /api/v1/me/strikes`, `GET /api/v1/admin/users/{id}/strikes`, `POST /api/v1/admin/users/{id}/strikes` (`201`, `{ reasonDetail }`), `POST /api/v1/admin/users/{id}/strikes/{strikeId}/revoke` (`200`, `{ revokeReason? }`).
+  - `POST /api/v1/admin/users/{id}/unban` hỗ trợ `{ reason?, resetWarnings? }`, tự reset `bannedAt`/`banReason` về `null`.
+  - `UserProfileResponse` và `AdminUserResponse` bổ sung `warningCount`, `maxWarningsBeforeBan`, `bannedAt`, `banReason`.
   - `GET /api/v1/notifications`: chỉ `USER`, lọc `isRead`, `type`, phân trang (`size` mặc định 10, `sort` mặc định `createdAt,desc`, whitelist `createdAt`/`id`), trả `Page<Notification>` (`{ id, type, title, content, refType, refId, isRead, createdAt }`, không còn `unreadCount`).
   - `POST /api/v1/notifications/{id}/read` (đổi từ `PATCH`): chỉ người nhận (khác → 403 `FORBIDDEN`; đã đọc → vẫn 200 idempotent), trả `Notification`.
   - Đã xóa `GET /api/v1/notifications/unread-count` và `PATCH /api/v1/notifications/read-all`.

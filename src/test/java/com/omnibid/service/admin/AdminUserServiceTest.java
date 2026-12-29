@@ -189,8 +189,7 @@ class AdminUserServiceTest {
         assertThat(prodForOrder.getStatus()).isEqualTo(ProductStatus.AVAILABLE);
 
         InOrder inOrder = inOrder(userRepository, auctionRepository, orderRepository, productRepository);
-        inOrder.verify(userRepository).updateStatus(SELLER_ID, UserStatus.BANNED);
-        inOrder.verify(userRepository).incrementTokenVersion(SELLER_ID);
+        inOrder.verify(userRepository).banUserWithReason(SELLER_ID, UserStatus.BANNED, NOW, "Vi pham");
         inOrder.verify(auctionRepository).findAllByIdInForUpdateOrderByIdAsc(List.of(AUCTION_ID));
         inOrder.verify(orderRepository).findAllByIdInForUpdateOrderByIdAsc(List.of(ORDER_ID));
         inOrder.verify(productRepository).findAllByIdInForUpdateOrderByIdAsc(List.of(PRODUCT_ID, 11L));
@@ -221,11 +220,11 @@ class AdminUserServiceTest {
                 .extracting(e -> ((BusinessException) e).getCode())
                 .isEqualTo(ErrorCode.INVALID_STATUS_TRANSITION);
 
-        verify(userRepository, never()).incrementTokenVersion(any());
+        verify(userRepository, never()).banUserWithReason(any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("banUser: increments token_version and revokes refresh tokens so pre-ban JWTs stay invalid after unban")
+    @DisplayName("banUser: sets BANNED + bannedAt + banReason + increments token_version and revokes refresh tokens")
     void banUser_IncrementsTokenVersionAndRevokesRefreshTokens() {
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser));
         when(auctionRepository.findIdsBySellerIdAndStatusInOrderByIdAsc(eq(USER_ID), anyList()))
@@ -236,27 +235,28 @@ class AdminUserServiceTest {
         AdminBanUserResponse banRes = adminUserService.banUser(adminUser, USER_ID, "Vi pham");
         assertThat(banRes.status()).isEqualTo(UserStatus.BANNED);
 
-        verify(userRepository).updateStatus(USER_ID, UserStatus.BANNED);
-        verify(userRepository, times(1)).incrementTokenVersion(USER_ID);
+        verify(userRepository, times(1)).banUserWithReason(USER_ID, UserStatus.BANNED, NOW, "Vi pham");
         verify(refreshTokenService).revokeAllForUser(USER_ID);
 
         activeUser.setStatus(UserStatus.BANNED);
         AdminUnbanUserResponse unbanRes = adminUserService.unbanUser(adminUser, USER_ID, "Mo khoa");
         assertThat(unbanRes.status()).isEqualTo(UserStatus.ACTIVE);
-        verify(userRepository, times(1)).incrementTokenVersion(USER_ID);
+        verify(userRepository).unbanUserAndClearBanFields(USER_ID, UserStatus.ACTIVE);
+        verify(userRepository, times(1)).banUserWithReason(USER_ID, UserStatus.BANNED, NOW, "Vi pham");
     }
 
     @Test
-    @DisplayName("unbanUser: transitions BANNED -> ACTIVE without changing tokenVersion")
+    @DisplayName("unbanUser: transitions BANNED -> ACTIVE and clears ban fields; supports resetWarnings=true")
     void unbanUser_SuccessAndInvalidTransition() {
         activeUser.setStatus(UserStatus.BANNED);
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser));
 
-        AdminUnbanUserResponse res = adminUserService.unbanUser(adminUser, USER_ID, "Mo khoa");
+        AdminUnbanUserResponse res = adminUserService.unbanUser(adminUser, USER_ID, "Mo khoa", true);
         assertThat(res.id()).isEqualTo(USER_ID);
         assertThat(res.status()).isEqualTo(UserStatus.ACTIVE);
         assertThat(activeUser.getTokenVersion()).isEqualTo(2);
-        verify(userRepository).updateStatus(USER_ID, UserStatus.ACTIVE);
+        verify(userRepository).unbanUserAndClearBanFields(USER_ID, UserStatus.ACTIVE);
+        verify(userRepository).updateWarningCount(USER_ID, 0);
 
         activeUser.setStatus(UserStatus.ACTIVE);
         assertThatThrownBy(() -> adminUserService.unbanUser(adminUser, USER_ID, null))

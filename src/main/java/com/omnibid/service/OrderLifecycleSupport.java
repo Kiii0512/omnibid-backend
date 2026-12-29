@@ -6,11 +6,12 @@ import com.omnibid.entity.Product;
 import com.omnibid.enums.NotificationType;
 import com.omnibid.enums.OrderStatus;
 import com.omnibid.enums.PaymentStatus;
+import com.omnibid.enums.StrikeReasonCode;
 import com.omnibid.repository.OrderRepository;
 import com.omnibid.repository.PaymentRepository;
 import com.omnibid.repository.ProductRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,13 +20,37 @@ import java.time.Instant;
 
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class OrderLifecycleSupport {
 
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final PaymentRepository paymentRepository;
     private final NotificationService notificationService;
+    private final UserStrikeService userStrikeService;
+
+    @Autowired
+    public OrderLifecycleSupport(
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            PaymentRepository paymentRepository,
+            NotificationService notificationService,
+            UserStrikeService userStrikeService
+    ) {
+        this.orderRepository = orderRepository;
+        this.productRepository = productRepository;
+        this.paymentRepository = paymentRepository;
+        this.notificationService = notificationService;
+        this.userStrikeService = userStrikeService;
+    }
+
+    public OrderLifecycleSupport(
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            PaymentRepository paymentRepository,
+            NotificationService notificationService
+    ) {
+        this(orderRepository, productRepository, paymentRepository, notificationService, null);
+    }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void expireOne(Long orderId, Instant now) {
@@ -52,6 +77,16 @@ public class OrderLifecycleSupport {
         if (product != null) {
             product.release();
             productRepository.save(product);
+        }
+
+        if (userStrikeService != null) {
+            userStrikeService.recordAutoStrike(
+                    order.getBuyerId(),
+                    order.getId(),
+                    order.getAuctionId(),
+                    StrikeReasonCode.UNPAID_ORDER_EXPIRED,
+                    "Đơn hàng #" + order.getId() + " quá hạn thanh toán"
+            );
         }
 
         notificationService.notify(

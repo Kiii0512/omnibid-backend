@@ -73,6 +73,12 @@ public class Auction {
     @Column(name = "cancel_reason")
     private String cancelReason;
 
+    @Column(name = "ending_soon_notified_at")
+    private Instant endingSoonNotifiedAt;
+
+    @Column(name = "leader_ending_soon_email_sent_at")
+    private Instant leaderEndingSoonEmailSentAt;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;

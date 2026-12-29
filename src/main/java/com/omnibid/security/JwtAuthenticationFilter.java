@@ -60,7 +60,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (userDetails.isBanned()) {
                 log.warn("Blocked request for banned userId={}", userDetails.getId());
                 SecurityContextHolder.clearContext();
-                writeErrorResponse(response, ErrorCode.ACCOUNT_BANNED);
+                writeErrorResponse(response, ErrorCode.ACCOUNT_BANNED, userDetails.bannedMessage());
                 return;
             }
 
@@ -88,9 +88,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private void writeErrorResponse(HttpServletResponse response, ErrorCode errorCode) throws IOException {
+        writeErrorResponse(response, errorCode, errorCode.getDefaultMessage());
+    }
+
+    private void writeErrorResponse(HttpServletResponse response, ErrorCode errorCode, String message) throws IOException {
         response.setStatus(errorCode.getStatus().value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
-        jsonMapper.writeValue(response.getWriter(), ApiResponse.error(errorCode));
+        jsonMapper.writeValue(response.getWriter(), ApiResponse.error(errorCode, message));
     }
 }

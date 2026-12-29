@@ -60,6 +60,16 @@ public class User {
     @Column(name = "email_verified_at")
     private Instant emailVerifiedAt;
 
+    @Column(name = "warning_count", nullable = false)
+    @Builder.Default
+    private int warningCount = 0;
+
+    @Column(name = "banned_at")
+    private Instant bannedAt;
+
+    @Column(name = "ban_reason", length = 500)
+    private String banReason;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
@@ -99,5 +109,12 @@ public class User {
 
     public boolean hasPassword() {
         return this.passwordHash != null && !this.passwordHash.isBlank();
+    }
+
+    public String bannedMessage() {
+        if (this.banReason != null && !this.banReason.isBlank()) {
+            return "Tài khoản đã bị khóa: " + this.banReason;
+        }
+        return ErrorCode.ACCOUNT_BANNED.getDefaultMessage();
     }
 }

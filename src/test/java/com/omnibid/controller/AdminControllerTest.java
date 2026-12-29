@@ -19,6 +19,7 @@ import com.omnibid.enums.UserStatus;
 import com.omnibid.security.CustomUserDetails;
 import com.omnibid.service.CategoryService;
 import com.omnibid.service.ReportService;
+import com.omnibid.service.UserStrikeService;
 import com.omnibid.service.admin.AdminAuctionService;
 import com.omnibid.service.admin.AdminOrderService;
 import com.omnibid.service.admin.AdminProductService;
@@ -74,6 +75,8 @@ class AdminControllerTest {
     private CategoryService categoryService;
     @Mock
     private ReportService reportService;
+    @Mock
+    private UserStrikeService userStrikeService;
 
     private CustomUserDetails adminUserDetails;
 
@@ -104,7 +107,7 @@ class AdminControllerTest {
         };
 
         mockMvc = MockMvcBuilders.standaloneSetup(
-                        new AdminUserController(adminUserService),
+                        new AdminUserController(adminUserService, userStrikeService),
                         new AdminProductController(adminProductService),
                         new AdminAuctionController(adminAuctionService),
                         new AdminOrderController(adminOrderService),

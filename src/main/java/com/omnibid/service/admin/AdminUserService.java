@@ -16,4 +16,6 @@ public interface AdminUserService {
     AdminBanUserResponse banUser(CurrentUser admin, Long userId, String reason);
 
     AdminUnbanUserResponse unbanUser(CurrentUser admin, Long userId, String reason);
+
+    AdminUnbanUserResponse unbanUser(CurrentUser admin, Long userId, String reason, boolean resetWarnings);
 }

@@ -4,6 +4,7 @@ import com.omnibid.common.AfterCommitExecutor;
 import com.omnibid.common.BusinessException;
 import com.omnibid.common.ErrorCode;
 import com.omnibid.common.ImageValidator;
+import com.omnibid.config.AppProperties;
 import com.omnibid.dto.storage.StoredImage;
 import com.omnibid.dto.user.AvatarResponse;
 import com.omnibid.dto.user.ChangePasswordRequest;
@@ -15,8 +16,8 @@ import com.omnibid.repository.UserRepository;
 import com.omnibid.security.RefreshTokenService;
 import com.omnibid.service.ImageStorageService;
 import com.omnibid.service.UserService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -28,7 +29,6 @@ import java.util.Map;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
@@ -38,6 +38,41 @@ public class UserServiceImpl implements UserService {
     private final AfterCommitExecutor afterCommitExecutor;
     private final TransactionTemplate transactionTemplate;
     private final RefreshTokenService refreshTokenService;
+    private final AppProperties appProperties;
+
+    @Autowired
+    public UserServiceImpl(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            ImageValidator imageValidator,
+            ImageStorageService imageStorageService,
+            AfterCommitExecutor afterCommitExecutor,
+            TransactionTemplate transactionTemplate,
+            RefreshTokenService refreshTokenService,
+            AppProperties appProperties
+    ) {
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.imageValidator = imageValidator;
+        this.imageStorageService = imageStorageService;
+        this.afterCommitExecutor = afterCommitExecutor;
+        this.transactionTemplate = transactionTemplate;
+        this.refreshTokenService = refreshTokenService;
+        this.appProperties = appProperties;
+    }
+
+    public UserServiceImpl(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            ImageValidator imageValidator,
+            ImageStorageService imageStorageService,
+            AfterCommitExecutor afterCommitExecutor,
+            TransactionTemplate transactionTemplate,
+            RefreshTokenService refreshTokenService
+    ) {
+        this(userRepository, passwordEncoder, imageValidator, imageStorageService,
+                afterCommitExecutor, transactionTemplate, refreshTokenService, new AppProperties());
+    }
 
     @Value("${cloudinary.folder:omnibid}")
     private String cloudinaryFolder = "omnibid";
@@ -77,7 +112,11 @@ public class UserServiceImpl implements UserService {
                 user.getStatus(),
                 user.getCreatedAt(),
                 user.isEmailVerified(),
-                user.hasPassword()
+                user.hasPassword(),
+                user.getWarningCount(),
+                maxWarningsBeforeBan(),
+                user.getBannedAt(),
+                user.getBanReason()
         );
     }
 
@@ -197,7 +236,15 @@ public class UserServiceImpl implements UserService {
                 user.getStatus(),
                 user.getCreatedAt(),
                 user.isEmailVerified(),
-                user.hasPassword()
+                user.hasPassword(),
+                user.getWarningCount(),
+                maxWarningsBeforeBan(),
+                user.getBannedAt(),
+                user.getBanReason()
         );
+    }
+
+    private int maxWarningsBeforeBan() {
+        return appProperties != null ? Math.max(1, appProperties.getModeration().getMaxWarningsBeforeBan()) : 3;
     }
 }

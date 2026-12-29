@@ -13,5 +13,22 @@ public record AdminUserResponse(
         UserStatus status,
         String avatarUrl,
         String phoneNumber,
-        Instant createdAt
-) {}
+        Instant createdAt,
+        int warningCount,
+        int maxWarningsBeforeBan,
+        Instant bannedAt,
+        String banReason
+) {
+    public AdminUserResponse(
+            Long id,
+            String fullName,
+            String email,
+            UserRole role,
+            UserStatus status,
+            String avatarUrl,
+            String phoneNumber,
+            Instant createdAt
+    ) {
+        this(id, fullName, email, role, status, avatarUrl, phoneNumber, createdAt, 0, 3, null, null);
+    }
+}

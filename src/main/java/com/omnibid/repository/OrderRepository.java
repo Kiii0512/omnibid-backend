@@ -5,6 +5,7 @@ import com.omnibid.enums.OrderStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -56,6 +57,22 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     @Query("SELECT o.id FROM Order o WHERE o.status = :status AND o.confirmDeadline <= :now ORDER BY o.confirmDeadline ASC, o.id ASC")
     List<Long> findIdsByStatusAndConfirmDeadlineLessThanEqual(@Param("status") OrderStatus status, @Param("now") Instant now, Pageable pageable);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE Order o SET o.winnerEmailSentAt = :sentAt WHERE o.id = :id AND o.winnerEmailSentAt IS NULL")
+    int markWinnerEmailSentIfNull(@Param("id") Long id, @Param("sentAt") Instant sentAt);
+
+    @Query("""
+        SELECT o.id FROM Order o
+        WHERE o.status = com.omnibid.enums.OrderStatus.PENDING_PAYMENT
+          AND o.winnerEmailSentAt IS NULL
+          AND o.paymentDeadline > :now
+          AND o.createdAt >= :createdAfter
+        ORDER BY o.id ASC
+    """)
+    List<Long> findIdsPendingWinnerEmail(@Param("createdAfter") Instant createdAfter,
+                                         @Param("now") Instant now,
+                                         Pageable pageable);
 
     long countByStatus(OrderStatus status);
 

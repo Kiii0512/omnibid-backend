@@ -341,4 +341,29 @@ class CategoryServiceTest {
         assertThat(parsed.parentId()).isEqualTo(10L);
         assertThat(parsed.displayOrder()).isEqualTo(2);
     }
+
+    @Test
+    @DisplayName("Regression: CategoryRepository dùng @Query tường minh với c.parent.id và Category.getParentId() có @Transient")
+    void categoryRepositoryAndEntity_ExplicitParentIdJpqlAndTransientGetter() throws NoSuchMethodException {
+        var existsQuery = CategoryRepository.class
+                .getMethod("existsByParentId", Long.class)
+                .getAnnotation(org.springframework.data.jpa.repository.Query.class);
+        var countQuery = CategoryRepository.class
+                .getMethod("countByParentId", Long.class)
+                .getAnnotation(org.springframework.data.jpa.repository.Query.class);
+        var childrenQuery = CategoryRepository.class
+                .getMethod("findChildIdAndParentIdByParentIdIn", java.util.Collection.class)
+                .getAnnotation(org.springframework.data.jpa.repository.Query.class);
+
+        assertThat(existsQuery).isNotNull();
+        assertThat(existsQuery.value()).contains("c.parent.id").doesNotContain("c.parentId");
+        assertThat(countQuery).isNotNull();
+        assertThat(countQuery.value()).contains("c.parent.id").doesNotContain("c.parentId");
+        assertThat(childrenQuery).isNotNull();
+        assertThat(childrenQuery.value()).contains("c.parent.id").doesNotContain("c.parentId");
+
+        var getParentIdMethod = Category.class.getMethod("getParentId");
+        assertThat(getParentIdMethod.getAnnotation(jakarta.persistence.Transient.class)).isNotNull();
+        assertThat(Category.builder().id(1L).name("Root").slug("root").build().getParentId()).isNull();
+    }
 }

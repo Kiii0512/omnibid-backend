@@ -48,6 +48,10 @@ public class CustomUserDetails implements UserDetails {
         return user.isBanned();
     }
 
+    public String bannedMessage() {
+        return user.bannedMessage();
+    }
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
         String roleName = user.getRole() != null ? user.getRole().name() : UserRole.USER.name();

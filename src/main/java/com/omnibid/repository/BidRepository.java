@@ -39,5 +39,8 @@ public interface BidRepository extends JpaRepository<Bid, Long> {
 
     List<Bid> findByAuctionIdAndBidderId(Long auctionId, Long bidderId);
 
+    @Query("SELECT DISTINCT b.bidderId FROM Bid b WHERE b.auctionId = :auctionId")
+    List<Long> findDistinctBidderIdsByAuctionId(@Param("auctionId") Long auctionId);
+
     long countByCreatedAtBetween(Instant from, Instant to);
 }

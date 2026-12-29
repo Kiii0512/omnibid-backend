@@ -5,6 +5,7 @@ import com.omnibid.common.ErrorCode;
 import com.omnibid.common.NotificationTemplates;
 import com.omnibid.common.PageResponse;
 import com.omnibid.common.SortWhitelist;
+import com.omnibid.config.AppProperties;
 import com.omnibid.dto.admin.AdminBanUserResponse;
 import com.omnibid.dto.admin.AdminUnbanUserResponse;
 import com.omnibid.dto.admin.AdminUserResponse;
@@ -21,13 +22,14 @@ import com.omnibid.repository.AuctionRepository;
 import com.omnibid.repository.OrderRepository;
 import com.omnibid.repository.ProductRepository;
 import com.omnibid.repository.UserRepository;
+import com.omnibid.repository.UserStrikeRepository;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.security.RefreshTokenService;
 import com.omnibid.service.NotificationService;
 import com.omnibid.service.WebSocketPublisher;
 import com.omnibid.service.admin.AdminUserService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -43,7 +45,6 @@ import java.util.TreeSet;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AdminUserServiceImpl implements AdminUserService {
 
     private static final Set<String> USER_SORT_FIELDS = Set.of("createdAt", "id", "fullName", "email");
@@ -55,7 +56,48 @@ public class AdminUserServiceImpl implements AdminUserService {
     private final NotificationService notificationService;
     private final WebSocketPublisher webSocketPublisher;
     private final RefreshTokenService refreshTokenService;
+    private final UserStrikeRepository userStrikeRepository;
+    private final AppProperties appProperties;
     private final Clock clock;
+
+    @Autowired
+    public AdminUserServiceImpl(
+            UserRepository userRepository,
+            AuctionRepository auctionRepository,
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            NotificationService notificationService,
+            WebSocketPublisher webSocketPublisher,
+            RefreshTokenService refreshTokenService,
+            UserStrikeRepository userStrikeRepository,
+            AppProperties appProperties,
+            Clock clock
+    ) {
+        this.userRepository = userRepository;
+        this.auctionRepository = auctionRepository;
+        this.orderRepository = orderRepository;
+        this.productRepository = productRepository;
+        this.notificationService = notificationService;
+        this.webSocketPublisher = webSocketPublisher;
+        this.refreshTokenService = refreshTokenService;
+        this.userStrikeRepository = userStrikeRepository;
+        this.appProperties = appProperties;
+        this.clock = clock;
+    }
+
+    public AdminUserServiceImpl(
+            UserRepository userRepository,
+            AuctionRepository auctionRepository,
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            NotificationService notificationService,
+            WebSocketPublisher webSocketPublisher,
+            RefreshTokenService refreshTokenService,
+            Clock clock
+    ) {
+        this(userRepository, auctionRepository, orderRepository, productRepository, notificationService,
+                webSocketPublisher, refreshTokenService, null, new AppProperties(), clock);
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -63,6 +105,9 @@ public class AdminUserServiceImpl implements AdminUserService {
         AdminServiceSupport.requireAdmin(admin);
         SortWhitelist.validate(pageable, USER_SORT_FIELDS);
 
+        int maxWarnings = appProperties != null
+                ? Math.max(1, appProperties.getModeration().getMaxWarningsBeforeBan())
+                : 3;
         Page<User> page = userRepository.findAdminUsers(AdminServiceSupport.normalizeKeyword(keyword), status, role, pageable);
         return PageResponse.from(page, u -> new AdminUserResponse(
                 u.getId(),
@@ -72,7 +117,11 @@ public class AdminUserServiceImpl implements AdminUserService {
                 u.getStatus(),
                 u.getAvatarUrl(),
                 u.getPhoneNumber(),
-                u.getCreatedAt()
+                u.getCreatedAt(),
+                u.getWarningCount(),
+                maxWarnings,
+                u.getBannedAt(),
+                u.getBanReason()
         ));
     }
 
@@ -90,12 +139,13 @@ public class AdminUserServiceImpl implements AdminUserService {
             throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION, "Tài khoản đã bị khóa");
         }
 
+        Instant now = Instant.now(clock);
+        String normalizedReason = (reason != null && !reason.isBlank()) ? reason.trim() : "Vi phạm quy định hệ thống";
+
         // Single UPDATE without pessimistic lock on users (BUSINESS_RULES §5.9)
-        userRepository.updateStatus(userId, UserStatus.BANNED);
-        userRepository.incrementTokenVersion(userId);
+        userRepository.banUserWithReason(userId, UserStatus.BANNED, now, normalizedReason);
         refreshTokenService.revokeAllForUser(userId);
 
-        Instant now = Instant.now(clock);
         String auctionCancelReason = "Tài khoản người bán bị khóa";
 
         // Round 1: Lock open auctions where user is seller (id asc)
@@ -163,7 +213,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         }
 
         log.info("Admin {} action=USER_BAN target=USER:{} reason={} cancelledAuctions={} cancelledOrders={}",
-                admin.id(), userId, reason, cancelledAuctions.size(), cancelledOrders.size());
+                admin.id(), userId, normalizedReason, cancelledAuctions.size(), cancelledOrders.size());
 
         return new AdminBanUserResponse(userId, UserStatus.BANNED, cancelledAuctions.size(), cancelledOrders.size());
     }
@@ -171,6 +221,12 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Override
     @Transactional
     public AdminUnbanUserResponse unbanUser(CurrentUser admin, Long userId, String reason) {
+        return unbanUser(admin, userId, reason, false);
+    }
+
+    @Override
+    @Transactional
+    public AdminUnbanUserResponse unbanUser(CurrentUser admin, Long userId, String reason, boolean resetWarnings) {
         AdminServiceSupport.requireAdmin(admin);
 
         User user = userRepository.findById(userId)
@@ -179,8 +235,19 @@ public class AdminUserServiceImpl implements AdminUserService {
             throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION, "Tài khoản không ở trạng thái bị khóa");
         }
 
-        userRepository.updateStatus(userId, UserStatus.ACTIVE);
-        log.info("Admin {} action=USER_UNBAN target=USER:{} reason={}", admin.id(), userId, reason);
+        userRepository.unbanUserAndClearBanFields(userId, UserStatus.ACTIVE);
+        if (resetWarnings) {
+            Instant now = Instant.now(clock);
+            String revokeReason = (reason != null && !reason.isBlank())
+                    ? reason.trim()
+                    : "Mở khóa tài khoản và xóa cảnh báo";
+            if (userStrikeRepository != null) {
+                userStrikeRepository.revokeAllActiveByUserId(userId, admin.id(), revokeReason, now);
+            }
+            userRepository.updateWarningCount(userId, 0);
+        }
+        log.info("Admin {} action=USER_UNBAN target=USER:{} reason={} resetWarnings={}",
+                admin.id(), userId, reason, resetWarnings);
 
         return new AdminUnbanUserResponse(userId, UserStatus.ACTIVE);
     }

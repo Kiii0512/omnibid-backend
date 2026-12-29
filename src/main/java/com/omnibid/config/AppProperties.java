@@ -23,6 +23,8 @@ public class AppProperties {
     private Cors cors = new Cors();
     private Mail mail = new Mail();
     private Otp otp = new Otp();
+    private Moderation moderation = new Moderation();
+    private String frontendUrl = "http://localhost:3000";
 
     @Getter
     @Setter
@@ -42,6 +44,18 @@ public class AppProperties {
 
         @DurationUnit(ChronoUnit.DAYS)
         private Duration maxDurationDays = Duration.ofDays(30);
+
+        @DurationUnit(ChronoUnit.MINUTES)
+        private Duration endingSoonMinutes = Duration.ofMinutes(30);
+
+        @DurationUnit(ChronoUnit.MINUTES)
+        private Duration leaderEmailShortLeadMinutes = Duration.ofMinutes(3);
+
+        @DurationUnit(ChronoUnit.MINUTES)
+        private Duration leaderEmailMediumLeadMinutes = Duration.ofMinutes(120);
+
+        @DurationUnit(ChronoUnit.MINUTES)
+        private Duration leaderEmailLongLeadMinutes = Duration.ofMinutes(300);
     }
 
     @Getter
@@ -126,5 +140,11 @@ public class AppProperties {
         private Duration resendCooldownSeconds = Duration.ofSeconds(60);
 
         private int maxPerHour = 5;
+    }
+
+    @Getter
+    @Setter
+    public static class Moderation {
+        private int maxWarningsBeforeBan = 3;
     }
 }

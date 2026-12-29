@@ -1,5 +1,6 @@
 package com.omnibid.service;
 
+import com.omnibid.common.AfterCommitExecutor;
 import com.omnibid.common.MaskingUtils;
 import com.omnibid.common.NotificationTemplates;
 import com.omnibid.dto.websocket.AuctionEvent;
@@ -36,6 +37,8 @@ public class AuctionCloser {
     private final OrderService orderService;
     private final WebSocketPublisher webSocketPublisher;
     private final NotificationService notificationService;
+    private final AfterCommitExecutor afterCommitExecutor;
+    private final AuctionAlertService auctionAlertService;
     private final Clock clock;
 
     @Autowired
@@ -46,6 +49,8 @@ public class AuctionCloser {
                          OrderService orderService,
                          WebSocketPublisher webSocketPublisher,
                          NotificationService notificationService,
+                         AfterCommitExecutor afterCommitExecutor,
+                         AuctionAlertService auctionAlertService,
                          Clock clock) {
         TransactionTemplate template = new TransactionTemplate(transactionManager);
         template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -56,6 +61,8 @@ public class AuctionCloser {
         this.orderService = orderService;
         this.webSocketPublisher = webSocketPublisher;
         this.notificationService = notificationService;
+        this.afterCommitExecutor = afterCommitExecutor;
+        this.auctionAlertService = auctionAlertService;
         this.clock = clock;
     }
 
@@ -67,6 +74,20 @@ public class AuctionCloser {
                          WebSocketPublisher webSocketPublisher,
                          NotificationService notificationService,
                          Clock clock) {
+        this(transactionTemplate, auctionRepository, productRepository, userRepository, orderService,
+                webSocketPublisher, notificationService, null, null, clock);
+    }
+
+    public AuctionCloser(TransactionTemplate transactionTemplate,
+                         AuctionRepository auctionRepository,
+                         ProductRepository productRepository,
+                         UserRepository userRepository,
+                         OrderService orderService,
+                         WebSocketPublisher webSocketPublisher,
+                         NotificationService notificationService,
+                         AfterCommitExecutor afterCommitExecutor,
+                         AuctionAlertService auctionAlertService,
+                         Clock clock) {
         this.transactionTemplate = transactionTemplate;
         this.auctionRepository = auctionRepository;
         this.productRepository = productRepository;
@@ -74,6 +95,8 @@ public class AuctionCloser {
         this.orderService = orderService;
         this.webSocketPublisher = webSocketPublisher;
         this.notificationService = notificationService;
+        this.afterCommitExecutor = afterCommitExecutor;
+        this.auctionAlertService = auctionAlertService;
         this.clock = clock;
     }
 
@@ -138,6 +161,11 @@ public class AuctionCloser {
                     "AUCTION",
                     auction.getId()
             );
+
+            if (order != null && afterCommitExecutor != null && auctionAlertService != null) {
+                Long createdOrderId = order.getId();
+                afterCommitExecutor.runAfterCommit(() -> auctionAlertService.dispatchWinnerPaymentEmail(createdOrderId));
+            }
 
             log.info("Auction {} ENDED successfully, winner={}, price={}, orderId={}",
                     auction.getId(), auction.getWinnerId(), auction.getFinalPrice(), order != null ? order.getId() : null);

@@ -40,6 +40,8 @@ public enum ErrorCode {
     PRODUCT_NOT_EDITABLE(HttpStatus.CONFLICT, "Sản phẩm không thể chỉnh sửa ở trạng thái hiện tại"),
     INVALID_STATUS_TRANSITION(HttpStatus.CONFLICT, "Chuyển trạng thái không hợp lệ"),
     CANNOT_BAN_ADMIN(HttpStatus.CONFLICT, "Không thể khóa tài khoản quản trị viên"),
+    CANNOT_STRIKE_ADMIN(HttpStatus.CONFLICT, "Không thể ghi nhận cảnh báo cho tài khoản quản trị viên"),
+    STRIKE_ALREADY_REVOKED(HttpStatus.CONFLICT, "Cảnh báo này đã được thu hồi trước đó"),
     CATEGORY_IN_USE(HttpStatus.CONFLICT, "Danh mục đang có sản phẩm, không thể xóa"),
     CATEGORY_HAS_CHILDREN(HttpStatus.CONFLICT, "Không thể xóa danh mục đang có danh mục con"),
     SYSTEM_CATEGORY_CANNOT_BE_DELETED(HttpStatus.CONFLICT, "Không thể xóa danh mục hệ thống Khác"),

@@ -15,4 +15,33 @@ public class LoggingEmailService implements EmailService {
     public void sendOtpEmail(String toEmail, String recipientName, AuthActionTokenType tokenType, String code, long ttlMinutes) {
         log.info("[MAIL-LOG] to={} type={} otp={} ttlMinutes={}", toEmail, tokenType, code, ttlMinutes);
     }
+
+    @Override
+    public boolean sendWinnerPaymentEmail(WinnerPaymentEmailPayload payload) {
+        log.info("[MAIL-LOG] to={} type=WINNER_PAYMENT orderId={} price={} deadline={} url={}",
+                payload.toEmail(), payload.orderId(), payload.finalPrice(), payload.paymentDeadline(), payload.paymentUrl());
+        return true;
+    }
+
+    @Override
+    public boolean sendAccountWarningEmail(AccountModerationEmailPayload payload) {
+        log.info("[MAIL-LOG] to={} type=ACCOUNT_WARNING count={}/{} reason={}",
+                payload.toEmail(), payload.warningCount(), payload.maxWarningsBeforeBan(), payload.reasonDetail());
+        return true;
+    }
+
+    @Override
+    public boolean sendAccountBannedEmail(AccountModerationEmailPayload payload) {
+        log.info("[MAIL-LOG] to={} type=ACCOUNT_BANNED reason={}",
+                payload.toEmail(), payload.banReason());
+        return true;
+    }
+
+    @Override
+    public boolean sendLeaderEndingSoonEmail(LeaderEndingSoonEmailPayload payload) {
+        log.info("[MAIL-LOG] to={} type=LEADER_ENDING_SOON auctionId={} price={} remaining={} endTime={} url={}",
+                payload.toEmail(), payload.auctionId(), payload.leadingPrice(),
+                payload.remainingLabel(), payload.endTime(), payload.auctionUrl());
+        return true;
+    }
 }

@@ -3,6 +3,7 @@ package com.omnibid.entity;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.proxy.HibernateProxy;
 
 import java.time.Instant;
 
@@ -43,11 +44,19 @@ public class Category {
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
 
+    @Transient
     public boolean isSystemCategory() {
         return this.isSystem || "khac".equalsIgnoreCase(this.slug);
     }
 
+    @Transient
     public Long getParentId() {
-        return this.parent != null ? this.parent.getId() : null;
+        if (this.parent == null) {
+            return null;
+        }
+        if (this.parent instanceof HibernateProxy proxy) {
+            return (Long) proxy.getHibernateLazyInitializer().getIdentifier();
+        }
+        return this.parent.getId();
     }
 }

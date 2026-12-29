@@ -26,6 +26,28 @@ public interface UserRepository extends JpaRepository<User, Long> {
     int updateStatus(@Param("id") Long id, @Param("status") UserStatus status);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE User u SET u.warningCount = :warningCount WHERE u.id = :id")
+    int updateWarningCount(@Param("id") Long id, @Param("warningCount") int warningCount);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+        UPDATE User u
+        SET u.status = :status,
+            u.bannedAt = :bannedAt,
+            u.banReason = :banReason,
+            u.tokenVersion = u.tokenVersion + 1
+        WHERE u.id = :id
+    """)
+    int banUserWithReason(@Param("id") Long id,
+                          @Param("status") UserStatus status,
+                          @Param("bannedAt") Instant bannedAt,
+                          @Param("banReason") String banReason);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE User u SET u.status = :status, u.bannedAt = NULL, u.banReason = NULL WHERE u.id = :id")
+    int unbanUserAndClearBanFields(@Param("id") Long id, @Param("status") UserStatus status);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE User u SET u.tokenVersion = u.tokenVersion + 1 WHERE u.id = :id")
     int incrementTokenVersion(@Param("id") Long id);
 

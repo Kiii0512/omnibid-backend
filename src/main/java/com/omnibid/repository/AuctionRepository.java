@@ -6,6 +6,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -103,4 +104,48 @@ public interface AuctionRepository extends JpaRepository<Auction, Long>, JpaSpec
 
     @Query("SELECT CASE WHEN COUNT(a) > 0 THEN true ELSE false END FROM Auction a JOIN Product p ON a.productId = p.id WHERE a.id = :auctionId AND p.status <> com.omnibid.enums.ProductStatus.HIDDEN")
     boolean isPubliclyVisible(@Param("auctionId") Long auctionId);
+
+    @Query("""
+        SELECT a FROM Auction a
+        JOIN Product p ON a.productId = p.id
+        WHERE a.status = com.omnibid.enums.AuctionStatus.ACTIVE
+          AND p.status <> com.omnibid.enums.ProductStatus.HIDDEN
+          AND (:excludeSellerId IS NULL OR a.sellerId <> :excludeSellerId)
+        ORDER BY a.endTime ASC, a.id ASC
+    """)
+    List<Auction> findActiveRecommendationPool(@Param("excludeSellerId") Long excludeSellerId, Pageable pageable);
+
+    @Query("""
+        SELECT a.id FROM Auction a
+        WHERE a.status = com.omnibid.enums.AuctionStatus.ACTIVE
+          AND a.endingSoonNotifiedAt IS NULL
+          AND a.endTime > :now
+          AND a.endTime <= :cutoff
+        ORDER BY a.endTime ASC, a.id ASC
+    """)
+    List<Long> findIdsPendingEndingSoonNotification(@Param("now") Instant now,
+                                                    @Param("cutoff") Instant cutoff,
+                                                    Pageable pageable);
+
+    @Query("""
+        SELECT a.id FROM Auction a
+        JOIN Product p ON a.productId = p.id
+        WHERE a.status = com.omnibid.enums.AuctionStatus.ACTIVE
+          AND p.status <> com.omnibid.enums.ProductStatus.HIDDEN
+          AND a.leaderEndingSoonEmailSentAt IS NULL
+          AND a.endTime > :now
+          AND a.endTime <= :cutoff
+        ORDER BY a.endTime ASC, a.id ASC
+    """)
+    List<Long> findIdsPendingLeaderEndingSoonEmail(@Param("now") Instant now,
+                                                   @Param("cutoff") Instant cutoff,
+                                                   Pageable pageable);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+        UPDATE Auction a
+        SET a.leaderEndingSoonEmailSentAt = :sentAt
+        WHERE a.id = :id AND a.leaderEndingSoonEmailSentAt IS NULL
+    """)
+    int markLeaderEndingSoonEmailSentIfNull(@Param("id") Long id, @Param("sentAt") Instant sentAt);
 }

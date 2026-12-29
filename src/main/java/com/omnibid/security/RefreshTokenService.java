@@ -91,7 +91,7 @@ public class RefreshTokenService {
 
         if (user.isBanned()) {
             refreshTokenRepository.revokeAllActiveByUserId(user.getId(), now);
-            throw new BusinessException(ErrorCode.ACCOUNT_BANNED);
+            throw new BusinessException(ErrorCode.ACCOUNT_BANNED, user.bannedMessage());
         }
 
         String newRawToken = generateOpaqueToken();

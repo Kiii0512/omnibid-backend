@@ -10,16 +10,19 @@ import com.omnibid.dto.auction.AuctionSummaryResponse;
 import com.omnibid.dto.auction.AuctionUpdateRequest;
 import com.omnibid.dto.auction.CancelAuctionRequest;
 import com.omnibid.dto.auction.MyAuctionItemResponse;
+import com.omnibid.dto.auction.RecommendedAuctionResponse;
 import com.omnibid.enums.AuctionStatus;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.security.CustomUserDetails;
 import com.omnibid.service.AuctionService;
+import com.omnibid.service.RecommendationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -34,6 +37,7 @@ import java.time.Instant;
 public class AuctionController {
 
     private final AuctionService auctionService;
+    private final RecommendationService recommendationService;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -60,6 +64,28 @@ public class AuctionController {
         return ApiResponse.ok(auctionService.searchAuctions(
                 keyword, categoryId, minPrice, maxPrice, status, endBefore, pageable
         ));
+    }
+
+    @GetMapping("/recommended")
+    @Operation(summary = "Lấy danh sách phiên đấu giá đề xuất cá nhân hóa hoặc ngẫu nhiên (cold start)")
+    public ApiResponse<RecommendedAuctionResponse> getRecommendedAuctions(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @RequestParam(defaultValue = "8") int limit,
+            @RequestParam(required = false) Long seed
+    ) {
+        CurrentUser currentUser = userDetails != null ? CurrentUser.of(userDetails) : null;
+        return ApiResponse.ok(recommendationService.getRecommendedAuctions(currentUser, limit, seed));
+    }
+
+    @PostMapping("/{id}/view")
+    @Operation(summary = "Ghi nhận lượt xem phiên đấu giá phục vụ cá nhân hóa đề xuất")
+    public ResponseEntity<Void> recordAuctionView(
+            @PathVariable Long id,
+            @AuthenticationPrincipal CustomUserDetails userDetails
+    ) {
+        CurrentUser currentUser = userDetails != null ? CurrentUser.of(userDetails) : null;
+        recommendationService.recordView(id, currentUser);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/mine")

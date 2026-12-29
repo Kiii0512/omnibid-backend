@@ -20,9 +20,11 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
 
     boolean existsBySlugAndIdNot(String slug, Long id);
 
-    boolean existsByParentId(Long parentId);
+    @Query("SELECT CASE WHEN COUNT(c) > 0 THEN true ELSE false END FROM Category c WHERE c.parent.id = :parentId")
+    boolean existsByParentId(@Param("parentId") Long parentId);
 
-    long countByParentId(Long parentId);
+    @Query("SELECT COUNT(c) FROM Category c WHERE c.parent.id = :parentId")
+    long countByParentId(@Param("parentId") Long parentId);
 
     @Query("SELECT c.id, c.parent.id FROM Category c WHERE c.parent.id IN :parentIds")
     List<Object[]> findChildIdAndParentIdByParentIdIn(@Param("parentIds") Collection<Long> parentIds);
