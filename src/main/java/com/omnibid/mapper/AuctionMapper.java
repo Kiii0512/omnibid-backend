@@ -122,7 +122,9 @@ public class AuctionMapper {
                 auction.getFinalPrice(),
                 auction.getClosedAt(),
                 auction.getCancelReason(),
-                orderId
+                orderId,
+                auction.getExtensionCount(),
+                auction.getOriginalEndTime()
         );
     }
 

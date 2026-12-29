@@ -43,5 +43,7 @@ public record AuctionDetailResponse(
         Instant closedAt,
         String cancelReason,
         @JsonInclude(JsonInclude.Include.NON_NULL)
-        Long orderId
+        Long orderId,
+        int extensionCount,
+        Instant originalEndTime
 ) {}

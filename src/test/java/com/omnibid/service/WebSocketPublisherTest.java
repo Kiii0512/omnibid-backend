@@ -52,6 +52,8 @@ class WebSocketPublisherTest {
                 ReserveStatus.NO_RESERVE,
                 now.minusSeconds(3600),
                 now.plusSeconds(3600),
+                1,
+                true,
                 bid,
                 now
         );
@@ -83,6 +85,8 @@ class WebSocketPublisherTest {
                 ReserveStatus.NOT_MET,
                 now.plusSeconds(3600),
                 now.plusSeconds(7200),
+                0,
+                false,
                 null,
                 now
         );

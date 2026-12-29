@@ -28,6 +28,10 @@ public class Bid {
     @Column(nullable = false, precision = 15, scale = 0)
     private BigDecimal amount;
 
+    @Column(name = "is_auto", nullable = false)
+    @Builder.Default
+    private boolean isAuto = false;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;

@@ -35,7 +35,7 @@ public class ApiContractIT extends BaseIT {
     private RequestMappingHandlerMapping handlerMapping;
 
     @Test
-    @DisplayName("INT-API-00 Hợp đồng REST: đúng 68 endpoint dưới /api/v1/** (62 trước đó + recommended, auction view, me/strikes, admin user strikes GET/POST/revoke)")
+    @DisplayName("INT-API-00 Hợp đồng REST: đúng 71 endpoint dưới /api/v1/** (68 trước đó + PUT/GET/DELETE auto-bid)")
     void testExactRestEndpoints() {
         Set<String> endpoints = new HashSet<>();
         for (RequestMappingInfo info : handlerMapping.getHandlerMethods().keySet()) {
@@ -50,8 +50,8 @@ public class ApiContractIT extends BaseIT {
             }
         }
         assertThat(endpoints)
-                .as("Số lượng endpoint /api/v1/** phải là 68")
-                .hasSize(68);
+                .as("Số lượng endpoint /api/v1/** phải là 71")
+                .hasSize(71);
     }
 
     @Test

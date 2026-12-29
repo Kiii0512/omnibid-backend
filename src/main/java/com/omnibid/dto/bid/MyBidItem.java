@@ -1,5 +1,6 @@
 package com.omnibid.dto.bid;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.omnibid.enums.AuctionStatus;
 
 import java.math.BigDecimal;
@@ -16,5 +17,8 @@ public record MyBidItem(
         BigDecimal currentPrice,
         Instant endTime,
         boolean leading,
-        Long orderId
-) {}
+        Long orderId,
+        @JsonProperty("isAuto")
+        boolean isAuto
+) {
+}

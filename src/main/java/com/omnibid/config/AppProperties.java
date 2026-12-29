@@ -56,6 +56,12 @@ public class AppProperties {
 
         @DurationUnit(ChronoUnit.MINUTES)
         private Duration leaderEmailLongLeadMinutes = Duration.ofMinutes(300);
+
+        private int antiSnipeWindowSeconds = 120;
+
+        private int antiSnipeExtendSeconds = 120;
+
+        private int antiSnipeMaxExtensions = 10;
     }
 
     @Getter

@@ -267,4 +267,49 @@ public class ConcurrencyIT extends BaseIT {
             assertThat(pendingOrders).isZero();
         }
     }
+
+    @RepeatedConcurrencyTest
+    @DisplayName("INT-CON-10 Đợt 3b: đặt manual bid & auto-bid đồng thời không vượt trần, giá không đi lùi và current_price = MAX(bids.amount)")
+    void testConcurrentManualAndAutoBidsMaintainCeilingAndMonotonicPrice() throws Exception {
+        Instant now = mutableClock.instant();
+        Product product = seed.createProduct(seller, category, "Concurrent Proxy Watch", ProductStatus.IN_AUCTION);
+        Auction auction = seed.createAuction(seller, product, new BigDecimal("500000"), new BigDecimal("10000"),
+                now.minus(10, ChronoUnit.MINUTES), now.plus(20, ChronoUnit.MINUTES), AuctionStatus.ACTIVE);
+
+        BigDecimal buyerCeiling = new BigDecimal("600000");
+        BigDecimal bidderBCeiling = new BigDecimal("650000");
+
+        Concurrently.runIndexed(4, index -> switch (index) {
+            case 0 -> api.as(buyer).put("/auctions/" + auction.getId() + "/auto-bid", Map.of("maxAmount", buyerCeiling));
+            case 1 -> api.as(bidderB).put("/auctions/" + auction.getId() + "/auto-bid", Map.of("maxAmount", bidderBCeiling));
+            case 2 -> api.as(other).post("/auctions/" + auction.getId() + "/bids", Map.of("amount", 550000));
+            default -> api.as(other).post("/auctions/" + auction.getId() + "/bids", Map.of("amount", 620000));
+        });
+
+        Integer bidCount = jdbcTemplate.queryForObject(
+                "SELECT bid_count FROM auctions WHERE id = ?", Integer.class, auction.getId()
+        );
+        Long actualBids = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM bids WHERE auction_id = ?", Long.class, auction.getId()
+        );
+        BigDecimal maxBid = jdbcTemplate.queryForObject(
+                "SELECT MAX(amount) FROM bids WHERE auction_id = ?", BigDecimal.class, auction.getId()
+        );
+        BigDecimal currentPrice = jdbcTemplate.queryForObject(
+                "SELECT current_price FROM auctions WHERE id = ?", BigDecimal.class, auction.getId()
+        );
+        BigDecimal maxBuyerAuto = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(MAX(amount), 0) FROM bids WHERE auction_id = ? AND bidder_id = ? AND is_auto = 1",
+                BigDecimal.class, auction.getId(), buyer.getId()
+        );
+        BigDecimal maxBidderBAuto = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(MAX(amount), 0) FROM bids WHERE auction_id = ? AND bidder_id = ? AND is_auto = 1",
+                BigDecimal.class, auction.getId(), bidderB.getId()
+        );
+
+        assertThat(bidCount.longValue()).isEqualTo(actualBids);
+        assertThat(currentPrice).isEqualByComparingTo(maxBid);
+        assertThat(maxBuyerAuto).isLessThanOrEqualTo(buyerCeiling);
+        assertThat(maxBidderBAuto).isLessThanOrEqualTo(bidderBCeiling);
+    }
 }

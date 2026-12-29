@@ -42,5 +42,16 @@ public interface BidRepository extends JpaRepository<Bid, Long> {
     @Query("SELECT DISTINCT b.bidderId FROM Bid b WHERE b.auctionId = :auctionId")
     List<Long> findDistinctBidderIdsByAuctionId(@Param("auctionId") Long auctionId);
 
+    @Query("""
+        SELECT b FROM Bid b
+        WHERE b.auctionId = :auctionId
+          AND b.bidderId = :bidderId
+          AND b.isAuto = true
+        ORDER BY b.createdAt DESC, b.id DESC
+    """)
+    List<Bid> findLatestAutoBidsByAuctionAndBidder(@Param("auctionId") Long auctionId,
+                                                   @Param("bidderId") Long bidderId,
+                                                   Pageable pageable);
+
     long countByCreatedAtBetween(Instant from, Instant to);
 }

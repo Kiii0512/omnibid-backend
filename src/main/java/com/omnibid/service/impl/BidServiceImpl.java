@@ -31,8 +31,8 @@ import com.omnibid.security.CurrentUser;
 import com.omnibid.service.BidService;
 import com.omnibid.service.NotificationService;
 import com.omnibid.service.WebSocketPublisher;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -50,7 +50,6 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class BidServiceImpl implements BidService {
 
     private static final Set<String> BID_SORT_FIELDS = Set.of("createdAt", "amount");
@@ -63,13 +62,57 @@ public class BidServiceImpl implements BidService {
     private final UserRepository userRepository;
     private final WebSocketPublisher webSocketPublisher;
     private final NotificationService notificationService;
+    private final ProxyBidResolver proxyBidResolver;
     private final Clock clock;
+
+    @Autowired
+    public BidServiceImpl(
+            AuctionRepository auctionRepository,
+            BidRepository bidRepository,
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            OrderRepository orderRepository,
+            UserRepository userRepository,
+            WebSocketPublisher webSocketPublisher,
+            NotificationService notificationService,
+            ProxyBidResolver proxyBidResolver,
+            Clock clock
+    ) {
+        this.auctionRepository = auctionRepository;
+        this.bidRepository = bidRepository;
+        this.productRepository = productRepository;
+        this.productImageRepository = productImageRepository;
+        this.orderRepository = orderRepository;
+        this.userRepository = userRepository;
+        this.webSocketPublisher = webSocketPublisher;
+        this.notificationService = notificationService;
+        this.proxyBidResolver = proxyBidResolver;
+        this.clock = clock;
+    }
+
+    public BidServiceImpl(
+            AuctionRepository auctionRepository,
+            BidRepository bidRepository,
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            OrderRepository orderRepository,
+            UserRepository userRepository,
+            WebSocketPublisher webSocketPublisher,
+            NotificationService notificationService,
+            Clock clock
+    ) {
+        this(auctionRepository, bidRepository, productRepository, productImageRepository, orderRepository,
+                userRepository, webSocketPublisher, notificationService, null, clock);
+    }
 
     @Override
     @Transactional
     public PlaceBidResponse placeBid(Long auctionId, Long bidderId, String bidderFullName, BidRequest request) {
-        // Đọc không khóa bảng users để kiểm tra xác minh email (trạng thái BANNED đã được JWT Filter chặn 403)
+        // Đọc không khóa bảng users để kiểm tra xác minh email & trạng thái BANNED
         userRepository.findById(bidderId).ifPresent(user -> {
+            if (user.isBanned()) {
+                throw new BusinessException(ErrorCode.ACCOUNT_BANNED, user.bannedMessage());
+            }
             if (!user.isEmailVerified()) {
                 throw new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED);
             }
@@ -85,7 +128,7 @@ public class BidServiceImpl implements BidService {
 
         Long previousLeaderId = auction.getHighestBidderId();
         Instant now = Instant.now(clock);
-        Bid newBid = auction.placeBid(bidderId, request.amount(), now);
+        Bid newBid = auction.placeBid(bidderId, request.amount(), now, false);
 
         Bid savedBid;
         try {
@@ -96,11 +139,27 @@ public class BidServiceImpl implements BidService {
             throw new BusinessException(ErrorCode.CONFLICT, "Mức giá đã có người đặt, vui lòng thử lại");
         }
 
+        Bid lastBid = savedBid;
+        boolean wasExtended = false;
+        Set<Long> outbidUserIds;
+
+        if (proxyBidResolver != null) {
+            ProxyBidResolver.ResolutionResult resolution =
+                    proxyBidResolver.resolveAfterManualBid(auction, savedBid, bidderId, previousLeaderId, now);
+            lastBid = resolution.lastBid();
+            wasExtended = resolution.wasExtended();
+            outbidUserIds = resolution.outbidUserIds();
+        } else {
+            outbidUserIds = (previousLeaderId != null && !previousLeaderId.equals(bidderId))
+                    ? Set.of(previousLeaderId)
+                    : Set.of();
+        }
+
         auctionRepository.save(auction);
 
-        if (previousLeaderId != null && !previousLeaderId.equals(bidderId)) {
+        for (Long outbidUserId : outbidUserIds) {
             notificationService.notify(
-                    previousLeaderId,
+                    outbidUserId,
                     NotificationType.OUTBID,
                     NotificationTemplates.outbidTitle(),
                     NotificationTemplates.outbidContent(auction.getId(), auction.getCurrentPrice()),
@@ -109,29 +168,49 @@ public class BidServiceImpl implements BidService {
             );
         }
 
-        String maskedBidderName = MaskingUtils.maskName(bidderFullName);
-        Instant bidCreatedAt = savedBid.getCreatedAt() != null ? savedBid.getCreatedAt() : now;
+        String maskedLeaderName = lastBid.getBidderId().equals(bidderId)
+                ? MaskingUtils.maskName(bidderFullName)
+                : userRepository.findById(lastBid.getBidderId())
+                        .map(User::getFullName)
+                        .map(MaskingUtils::maskName)
+                        .orElse("***");
+        Instant bidCreatedAt = lastBid.getCreatedAt() != null ? lastBid.getCreatedAt() : now;
         BidHistoryItem bidItem = new BidHistoryItem(
-                savedBid.getId(),
-                savedBid.getAmount(),
-                maskedBidderName,
-                bidCreatedAt
+                lastBid.getId(),
+                lastBid.getAmount(),
+                maskedLeaderName,
+                bidCreatedAt,
+                lastBid.isAuto()
         );
 
         webSocketPublisher.publishAuctionEvent(
-                AuctionEvent.of(AuctionEventType.BID_PLACED, auction, maskedBidderName, bidItem, now)
+                AuctionEvent.of(AuctionEventType.BID_PLACED, auction, maskedLeaderName, bidItem, wasExtended, now)
         );
 
-        log.info("Bid placed successfully: bidId={}, auctionId={}, bidderId={}, amount={}",
-                savedBid.getId(), auction.getId(), bidderId, savedBid.getAmount());
+        boolean callerLeading = Objects.equals(auction.getHighestBidderId(), bidderId);
+        boolean wasAutoOutbid = !callerLeading
+                && lastBid != null
+                && lastBid.isAuto()
+                && !Objects.equals(lastBid.getBidderId(), bidderId);
+
+        log.info("Bid placed successfully: bidId={}, auctionId={}, bidderId={}, amount={}, finalPrice={}, leading={}, wasAutoOutbid={}, wasExtended={}",
+                savedBid.getId(), auction.getId(), bidderId, savedBid.getAmount(),
+                auction.getCurrentPrice(), callerLeading, wasAutoOutbid, wasExtended);
 
         return new PlaceBidResponse(
                 savedBid.getId(),
                 auction.getId(),
                 savedBid.getAmount(),
+                savedBid.getAmount(),
                 auction.getCurrentPrice(),
                 auction.getBidCount(),
-                auction.minNextBid()
+                auction.minNextBid(),
+                callerLeading,
+                wasAutoOutbid,
+                auction.getEndTime(),
+                auction.getExtensionCount(),
+                wasExtended,
+                false
         );
     }
 
@@ -175,7 +254,8 @@ public class BidServiceImpl implements BidService {
                         bid.getId(),
                         bid.getAmount(),
                         maskedNames.getOrDefault(bid.getBidderId(), "***"),
-                        bid.getCreatedAt()
+                        bid.getCreatedAt(),
+                        bid.isAuto()
                 ))
                 .toList();
 
@@ -270,7 +350,8 @@ public class BidServiceImpl implements BidService {
                     auction != null ? auction.getCurrentPrice() : null,
                     auction != null ? auction.getEndTime() : null,
                     leading,
-                    orderId
+                    orderId,
+                    bid.isAuto()
             );
         }).toList();
 

@@ -21,6 +21,8 @@ public record AuctionEvent(
         ReserveStatus reserveStatus,
         Instant startTime,
         Instant endTime,
+        int extensionCount,
+        boolean wasExtended,
         @JsonInclude(JsonInclude.Include.NON_NULL)
         BidHistoryItem bid,
         Instant createdAt
@@ -31,6 +33,17 @@ public record AuctionEvent(
             Auction auction,
             String highestBidderName,
             BidHistoryItem bid,
+            Instant createdAt
+    ) {
+        return of(type, auction, highestBidderName, bid, false, createdAt);
+    }
+
+    public static AuctionEvent of(
+            AuctionEventType type,
+            Auction auction,
+            String highestBidderName,
+            BidHistoryItem bid,
+            boolean wasExtended,
             Instant createdAt
     ) {
         return new AuctionEvent(
@@ -44,6 +57,8 @@ public record AuctionEvent(
                 auction.reserveStatus(),
                 auction.getStartTime(),
                 auction.getEndTime(),
+                auction.getExtensionCount(),
+                wasExtended,
                 bid,
                 createdAt
         );
