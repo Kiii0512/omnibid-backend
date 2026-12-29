@@ -27,7 +27,27 @@ public class Category {
     @Column(name = "icon", length = 50)
     private String icon;
 
+    @Column(name = "is_system", nullable = false)
+    @Builder.Default
+    private boolean isSystem = false;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_id")
+    private Category parent;
+
+    @Column(name = "display_order", nullable = false)
+    @Builder.Default
+    private int displayOrder = 0;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
+
+    public boolean isSystemCategory() {
+        return this.isSystem || "khac".equalsIgnoreCase(this.slug);
+    }
+
+    public Long getParentId() {
+        return this.parent != null ? this.parent.getId() : null;
+    }
 }

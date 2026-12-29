@@ -36,10 +36,10 @@ class DtoSchemaLengthValidationTest {
         String ok = "d".repeat(10_000);
         String tooLong = "d".repeat(10_001);
 
-        assertThat(validator.validate(new ProductCreateRequest(1L, "Title", ok, ProductCondition.NEW))).isEmpty();
-        assertThat(validator.validate(new ProductCreateRequest(1L, "Title", tooLong, ProductCondition.NEW))).isNotEmpty();
+        assertThat(validator.validate(new ProductCreateRequest(1L, "Title", ok, ProductCondition.NEW, null))).isEmpty();
+        assertThat(validator.validate(new ProductCreateRequest(1L, "Title", tooLong, ProductCondition.NEW, null))).isNotEmpty();
 
-        assertThat(validator.validate(new ProductUpdateRequest(null, null, ok, null))).isEmpty();
-        assertThat(validator.validate(new ProductUpdateRequest(null, null, tooLong, null))).isNotEmpty();
+        assertThat(validator.validate(new ProductUpdateRequest(null, null, ok, null, null))).isEmpty();
+        assertThat(validator.validate(new ProductUpdateRequest(null, null, tooLong, null, null))).isNotEmpty();
     }
 }

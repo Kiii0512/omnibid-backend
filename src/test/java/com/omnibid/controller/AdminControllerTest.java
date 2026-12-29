@@ -153,7 +153,7 @@ class AdminControllerTest {
     @DisplayName("POST /api/v1/admin/auctions/{id}/cancel — admin hủy phiên trả 200")
     void cancelAuction_Success() throws Exception {
         AdminAuctionDetailResponse response = new AdminAuctionDetailResponse(
-                12L, 4L, "Item", null, 1L, "Cat", AuctionStatus.CANCELLED,
+                12L, 4L, "Item", null, 1L, "Cat", null, AuctionStatus.CANCELLED,
                 BigDecimal.valueOf(100000), BigDecimal.valueOf(100000), BigDecimal.valueOf(100000),
                 0, null, Instant.now(), Instant.now(), Instant.now(),
                 "Desc", null, java.util.List.of(), BigDecimal.valueOf(10000), null,
@@ -192,16 +192,23 @@ class AdminControllerTest {
     @Test
     @DisplayName("POST /api/v1/admin/categories — tạo danh mục trả 201")
     void createCategory_Success() throws Exception {
-        AdminCategoryResponse response = new AdminCategoryResponse(1L, "Đồng hồ", "dong-ho", "watch", 0L);
+        AdminCategoryResponse response = new AdminCategoryResponse(
+                1L, "Đồng hồ", "dong-ho", "watch", false, 0L, 2L, 1, 0L, 0L
+        );
         when(categoryService.createCategory(any(), any())).thenReturn(response);
 
         mockMvc.perform(post("/api/v1/admin/categories")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(jsonMapper.writeValueAsString(new CategoryRequest("Đồng hồ", null, "watch"))))
+                        .content(jsonMapper.writeValueAsString(new CategoryRequest("Đồng hồ", null, "watch", 2L, 1))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.id").value(1))
-                .andExpect(jsonPath("$.data.slug").value("dong-ho"));
+                .andExpect(jsonPath("$.data.slug").value("dong-ho"))
+                .andExpect(jsonPath("$.data.isSystem").value(false))
+                .andExpect(jsonPath("$.data.parentId").value(2))
+                .andExpect(jsonPath("$.data.displayOrder").value(1))
+                .andExpect(jsonPath("$.data.childCount").value(0))
+                .andExpect(jsonPath("$.data.activeAuctionCount").value(0));
     }
 
     @Test

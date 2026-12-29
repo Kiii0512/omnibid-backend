@@ -2,6 +2,7 @@ package com.omnibid.repository.specification;
 
 import com.omnibid.common.SearchKeywordUtils;
 import com.omnibid.entity.Auction;
+import com.omnibid.entity.Category;
 import com.omnibid.entity.Product;
 import com.omnibid.enums.AuctionStatus;
 import com.omnibid.enums.ProductStatus;
@@ -111,15 +112,24 @@ public final class AuctionSpecification {
                 if (hasKeyword) {
                     String escaped = SearchKeywordUtils.escapeLike(keyword);
                     if (escaped != null) {
-                        productPredicates.add(cb.like(
-                                cb.lower(productRoot.get("title")),
-                                "%" + escaped.toLowerCase() + "%",
-                                '\\'
-                        ));
+                        String pattern = "%" + escaped.toLowerCase() + "%";
+                        Predicate titleMatch = cb.like(cb.lower(productRoot.get("title")), pattern, '\\');
+                        Predicate customCategoryMatch = cb.and(
+                                cb.isNotNull(productRoot.get("customCategoryName")),
+                                cb.like(cb.lower(productRoot.get("customCategoryName")), pattern, '\\')
+                        );
+                        productPredicates.add(cb.or(titleMatch, customCategoryMatch));
                     }
                 }
                 if (categoryId != null) {
-                    productPredicates.add(cb.equal(productRoot.get("categoryId"), categoryId));
+                    Subquery<Long> childCategorySubquery = query.subquery(Long.class);
+                    Root<Category> categoryRoot = childCategorySubquery.from(Category.class);
+                    childCategorySubquery.select(categoryRoot.get("id"));
+                    childCategorySubquery.where(cb.equal(categoryRoot.get("parent").get("id"), categoryId));
+                    productPredicates.add(cb.or(
+                            cb.equal(productRoot.get("categoryId"), categoryId),
+                            productRoot.get("categoryId").in(childCategorySubquery)
+                    ));
                 }
 
                 subquery.where(cb.and(productPredicates.toArray(new Predicate[0])));

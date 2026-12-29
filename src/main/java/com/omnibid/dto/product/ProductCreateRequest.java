@@ -18,6 +18,8 @@ public record ProductCreateRequest(
         String description,
 
         @NotNull(message = "Condition is required")
-        ProductCondition condition
+        ProductCondition condition,
+
+        String customCategoryName
 ) {}
 

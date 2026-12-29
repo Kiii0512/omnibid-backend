@@ -14,6 +14,7 @@ public record AdminProductDetailResponse(
         String description,
         Long categoryId,
         String categoryName,
+        String customCategoryName,
         ProductCondition condition,
         ProductStatus status,
         String primaryImageUrl,

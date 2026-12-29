@@ -104,7 +104,7 @@ class ProductServiceTest {
     void createProduct_UnverifiedEmail_ThrowsEmailNotVerified() {
         User unverifiedSeller = User.builder().id(2L).emailVerifiedAt(null).build();
         when(userRepository.findById(2L)).thenReturn(Optional.of(unverifiedSeller));
-        ProductCreateRequest req = new ProductCreateRequest(1L, "Laptop", "Mô tả", ProductCondition.NEW);
+        ProductCreateRequest req = new ProductCreateRequest(1L, "Laptop", "Mô tả", ProductCondition.NEW, null);
 
         assertThatThrownBy(() -> productService.createProduct(2L, req, List.of(pngFile("1.png"))))
                 .isInstanceOf(BusinessException.class)
@@ -116,7 +116,7 @@ class ProductServiceTest {
     @Test
     @DisplayName("createProduct: tệp .png chứa PDF -> 400 INVALID_IMAGE, không gọi storage")
     void createProduct_PdfDisguisedAsPng_ThrowsInvalidImage() {
-        ProductCreateRequest req = new ProductCreateRequest(1L, "Laptop", "Mô tả", ProductCondition.NEW);
+        ProductCreateRequest req = new ProductCreateRequest(1L, "Laptop", "Mô tả", ProductCondition.NEW, null);
         MockMultipartFile pdfAsPng = new MockMultipartFile("files", "fake.png", "image/png", FAKE_PDF);
 
         assertThatThrownBy(() -> productService.createProduct(2L, req, List.of(pdfAsPng)))
@@ -129,7 +129,7 @@ class ProductServiceTest {
     @Test
     @DisplayName("createProduct: 6 ảnh -> 400 INVALID_IMAGE, không gọi storage")
     void createProduct_SixImages_ThrowsInvalidImage() {
-        ProductCreateRequest req = new ProductCreateRequest(1L, "Laptop", "Mô tả", ProductCondition.NEW);
+        ProductCreateRequest req = new ProductCreateRequest(1L, "Laptop", "Mô tả", ProductCondition.NEW, null);
         List<MultipartFile> sixFiles = List.of(
                 pngFile("1.png"), pngFile("2.png"), pngFile("3.png"),
                 pngFile("4.png"), pngFile("5.png"), pngFile("6.png")
@@ -145,10 +145,9 @@ class ProductServiceTest {
     @Test
     @DisplayName("createProduct: lỗi DB sau upload -> bù trừ xóa toàn bộ asset đã upload")
     void createProduct_DbFailureAfterUpload_CompensatesByDeletingUploadedAssets() {
-        ProductCreateRequest req = new ProductCreateRequest(1L, "Laptop", "Mô tả", ProductCondition.NEW);
+        ProductCreateRequest req = new ProductCreateRequest(1L, "Laptop", "Mô tả", ProductCondition.NEW, null);
         Category category = Category.builder().id(1L).name("Electronics").slug("electronics").build();
 
-        when(categoryRepository.existsById(1L)).thenReturn(true);
         when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
         when(productRepository.save(any(Product.class))).thenThrow(new DataIntegrityViolationException("DB fail"));
 
@@ -163,10 +162,9 @@ class ProductServiceTest {
     @Test
     @DisplayName("createProduct: thành công với 2 ảnh -> ảnh đầu là isPrimary=true")
     void createProduct_Success_FirstImageIsPrimary() {
-        ProductCreateRequest req = new ProductCreateRequest(1L, "Laptop", "Mô tả", ProductCondition.NEW);
+        ProductCreateRequest req = new ProductCreateRequest(1L, "Laptop", "Mô tả", ProductCondition.NEW, "Không nên lưu");
         Category category = Category.builder().id(1L).name("Electronics").slug("electronics").build();
 
-        when(categoryRepository.existsById(1L)).thenReturn(true);
         when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
         when(productRepository.save(any(Product.class))).thenAnswer(inv -> {
             Product p = inv.getArgument(0);
@@ -182,6 +180,7 @@ class ProductServiceTest {
         ProductResponse response = productService.createProduct(2L, req, List.of(pngFile("1.png"), pngFile("2.png")));
 
         assertThat(response.id()).isEqualTo(50L);
+        assertThat(response.customCategoryName()).isNull();
         assertThat(response.images()).hasSize(2);
         assertThat(response.images().get(0).isPrimary()).isTrue();
         assertThat(response.images().get(1).isPrimary()).isFalse();
@@ -190,12 +189,124 @@ class ProductServiceTest {
     }
 
     @Test
+    @DisplayName("createProduct: danh mục Khác với customCategoryName hợp lệ -> trim và lưu đúng")
+    void createProduct_SystemOtherCategory_ValidCustomName_TrimsAndSaves() {
+        Category other = Category.builder().id(7L).name("Khác").slug("khac").isSystem(true).build();
+        when(categoryRepository.findById(7L)).thenReturn(Optional.of(other));
+        when(productRepository.save(any(Product.class))).thenAnswer(inv -> {
+            Product p = inv.getArgument(0);
+            p.setId(60L);
+            return p;
+        });
+        when(productImageRepository.save(any(ProductImage.class))).thenAnswer(inv -> {
+            ProductImage img = inv.getArgument(0);
+            img.setId(201L);
+            return img;
+        });
+
+        ProductCreateRequest req = new ProductCreateRequest(7L, "Đàn bầu", "Mô tả", ProductCondition.GOOD, "  Nhạc   cụ  dân tộc  ");
+        ProductResponse res = productService.createProduct(2L, req, List.of(pngFile("1.png")));
+
+        assertThat(res.customCategoryName()).isEqualTo("Nhạc cụ dân tộc");
+    }
+
+    @Test
+    @DisplayName("createProduct: danh mục Khác thiếu/rỗng/chỉ dấu cách/1 ký tự/>100 ký tự -> 400 đúng ErrorCode và không upload ảnh")
+    void createProduct_SystemOtherCategory_InvalidCustomName_Throws400WithoutUpload() {
+        Category other = Category.builder().id(7L).name("Khác").slug("khac").isSystem(true).build();
+        when(categoryRepository.findById(7L)).thenReturn(Optional.of(other));
+
+        for (String missing : new String[]{null, "", "   "}) {
+            ProductCreateRequest req = new ProductCreateRequest(7L, "Đàn bầu", "Mô tả", ProductCondition.GOOD, missing);
+            assertThatThrownBy(() -> productService.createProduct(2L, req, List.of(pngFile("1.png"))))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getCode())
+                    .isEqualTo(ErrorCode.CUSTOM_CATEGORY_NAME_REQUIRED);
+        }
+
+        for (String badLength : new String[]{"A", "x".repeat(101)}) {
+            ProductCreateRequest req = new ProductCreateRequest(7L, "Đàn bầu", "Mô tả", ProductCondition.GOOD, badLength);
+            assertThatThrownBy(() -> productService.createProduct(2L, req, List.of(pngFile("1.png"))))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getCode())
+                    .isEqualTo(ErrorCode.INVALID_CUSTOM_CATEGORY_NAME);
+        }
+
+        assertThat(fakeStorage.uploadCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("updateProduct: đổi từ Khác sang danh mục thường -> ép customCategoryName = null; giữ Khác và bỏ trống -> giữ nguyên tên cũ")
+    void updateProduct_CustomCategoryTransitionsAndPartialUpdate() {
+        Category other = Category.builder().id(7L).name("Khác").slug("khac").isSystem(true).build();
+        Category normal = Category.builder().id(1L).name("Đồng hồ").slug("dong-ho").isSystem(false).build();
+
+        product.setCategoryId(7L);
+        product.setCustomCategoryName("Nhạc cụ cổ");
+        when(productRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(product));
+        when(productRepository.save(any(Product.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(productImageRepository.findByProductIdOrderByIdAsc(9L)).thenReturn(List.of());
+        when(auctionRepository.findFirstByProductIdAndStatusIn(eq(9L), any())).thenReturn(Optional.empty());
+        when(auctionRepository.existsByProductId(9L)).thenReturn(false);
+
+        // 1. Giữ Khác, chỉ sửa title (customCategoryName = null trong partial update) -> giữ nguyên "Nhạc cụ cổ"
+        when(categoryRepository.findById(7L)).thenReturn(Optional.of(other));
+        ProductResponse partialStay = productService.updateProduct(2L, 9L,
+                new ProductUpdateRequest(null, "Tên cập nhật", null, null, null));
+        assertThat(partialStay.customCategoryName()).isEqualTo("Nhạc cụ cổ");
+
+        // 2. Giữ Khác nhưng gửi chuỗi rỗng -> 400 CUSTOM_CATEGORY_NAME_REQUIRED
+        assertThatThrownBy(() -> productService.updateProduct(2L, 9L,
+                new ProductUpdateRequest(7L, null, null, null, "   ")))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getCode())
+                .isEqualTo(ErrorCode.CUSTOM_CATEGORY_NAME_REQUIRED);
+
+        // 3. Chuyển từ Khác sang danh mục thường -> ép customCategoryName về null dù client gửi kèm chuỗi cũ
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(normal));
+        ProductResponse switchedToNormal = productService.updateProduct(2L, 9L,
+                new ProductUpdateRequest(1L, null, null, null, "Nhạc cụ cổ"));
+        assertThat(switchedToNormal.categoryId()).isEqualTo(1L);
+        assertThat(switchedToNormal.customCategoryName()).isNull();
+        assertThat(product.getCustomCategoryName()).isNull();
+
+        // 4. Chuyển từ danh mục thường sang Khác mà không gửi customCategoryName -> 400 CUSTOM_CATEGORY_NAME_REQUIRED
+        assertThatThrownBy(() -> productService.updateProduct(2L, 9L,
+                new ProductUpdateRequest(7L, null, null, null, null)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getCode())
+                .isEqualTo(ErrorCode.CUSTOM_CATEGORY_NAME_REQUIRED);
+    }
+
+    @Test
+    @DisplayName("createProduct và updateProduct: chặn chọn danh mục cha đang có danh mục con -> 400 CATEGORY_NOT_LEAF")
+    void productCategory_ParentWithChildren_ThrowsCategoryNotLeaf() {
+        Category parent = Category.builder().id(10L).name("Công nghệ").slug("cong-nghe").isSystem(false).build();
+        when(categoryRepository.findById(10L)).thenReturn(Optional.of(parent));
+        when(categoryRepository.existsByParentId(10L)).thenReturn(true);
+
+        ProductCreateRequest createReq = new ProductCreateRequest(10L, "Laptop", "Mô tả", ProductCondition.NEW, null);
+        assertThatThrownBy(() -> productService.createProduct(2L, createReq, List.of(pngFile("1.png"))))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getCode())
+                .isEqualTo(ErrorCode.CATEGORY_NOT_LEAF);
+        assertThat(fakeStorage.uploadCount()).isZero();
+
+        when(productRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(product));
+        ProductUpdateRequest updateReq = new ProductUpdateRequest(10L, null, null, null, null);
+        assertThatThrownBy(() -> productService.updateProduct(2L, 9L, updateReq))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getCode())
+                .isEqualTo(ErrorCode.CATEGORY_NOT_LEAF);
+    }
+
+    @Test
     @DisplayName("updateProduct: sản phẩm đang IN_AUCTION -> 409 PRODUCT_NOT_EDITABLE")
     void updateProduct_InAuction_ThrowsProductNotEditable() {
         product.setStatus(ProductStatus.IN_AUCTION);
         when(productRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(product));
 
-        ProductUpdateRequest req = new ProductUpdateRequest(1L, "Tên mới", "Mô tả mới", ProductCondition.NEW);
+        ProductUpdateRequest req = new ProductUpdateRequest(1L, "Tên mới", "Mô tả mới", ProductCondition.NEW, null);
 
         assertThatThrownBy(() -> productService.updateProduct(2L, 9L, req))
                 .isInstanceOf(BusinessException.class)

@@ -12,6 +12,8 @@ public record ProductUpdateRequest(
         @Size(max = 10000, message = "Description cannot exceed 10000 characters")
         String description,
 
-        ProductCondition condition
+        ProductCondition condition,
+
+        String customCategoryName
 ) {}
 

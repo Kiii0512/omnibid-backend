@@ -13,6 +13,7 @@ public record MyAuctionItemResponse(
         String primaryImageUrl,
         Long categoryId,
         String categoryName,
+        String customCategoryName,
         AuctionStatus status,
         BigDecimal startPrice,
         BigDecimal currentPrice,

@@ -87,9 +87,13 @@ class ProductControllerTest {
     }
 
     private ProductResponse sampleProduct(Long id, ProductCondition condition, String title) {
+        return sampleProduct(id, condition, title, null);
+    }
+
+    private ProductResponse sampleProduct(Long id, ProductCondition condition, String title, String customCategoryName) {
         ProductImageResponse img = new ProductImageResponse(10L, "https://cdn/1.png", true);
         return new ProductResponse(
-                id, title, "Mô tả", 3L, "Antiques", condition, ProductStatus.AVAILABLE,
+                id, title, "Mô tả", 3L, "Antiques", customCategoryName, condition, ProductStatus.AVAILABLE,
                 "https://cdn/1.png", 1, null, false, List.of(img), Instant.now(), Instant.now()
         );
     }
@@ -113,6 +117,26 @@ class ProductControllerTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.id").value(6))
                 .andExpect(jsonPath("$.data.condition").value("GOOD"));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/products với danh mục Khác trả customCategoryName trong JSON")
+    void createProduct_WithCustomCategoryName_ReturnsCustomCategoryName() throws Exception {
+        when(productService.createProduct(eq(2L), any(ProductCreateRequest.class), any()))
+                .thenReturn(sampleProduct(7L, ProductCondition.NEW, "Đàn tranh cổ", "Nhạc cụ dân tộc"));
+
+        MockMultipartFile productPart = new MockMultipartFile(
+                "product", "", MediaType.APPLICATION_JSON_VALUE,
+                "{\"categoryId\":7,\"title\":\"Đàn tranh cổ\",\"description\":\"Mô tả\",\"condition\":\"NEW\",\"customCategoryName\":\"Nhạc cụ dân tộc\"}".getBytes()
+        );
+        MockMultipartFile filePart = new MockMultipartFile(
+                "files", "1.png", MediaType.IMAGE_PNG_VALUE, new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47}
+        );
+
+        mockMvc.perform(multipart("/api/v1/products").file(productPart).file(filePart))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.customCategoryName").value("Nhạc cụ dân tộc"));
     }
 
     @Test

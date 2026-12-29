@@ -12,6 +12,11 @@ public enum ErrorCode {
     VALIDATION_ERROR(HttpStatus.BAD_REQUEST, "Dữ liệu đầu vào không hợp lệ"),
     INVALID_IMAGE(HttpStatus.BAD_REQUEST, "Tệp ảnh không hợp lệ"),
     INVALID_OR_EXPIRED_OTP(HttpStatus.BAD_REQUEST, "Mã xác nhận không đúng hoặc đã hết hạn"),
+    CUSTOM_CATEGORY_NAME_REQUIRED(HttpStatus.BAD_REQUEST, "Vui lòng nhập tên loại sản phẩm cụ thể khi chọn danh mục Khác"),
+    INVALID_CUSTOM_CATEGORY_NAME(HttpStatus.BAD_REQUEST, "Tên loại sản phẩm cụ thể phải từ 2 đến 100 ký tự"),
+    CATEGORY_MAX_DEPTH_EXCEEDED(HttpStatus.BAD_REQUEST, "Chỉ hỗ trợ danh mục tối đa 2 cấp (danh mục cha và danh mục con)"),
+    CATEGORY_INVALID_PARENT(HttpStatus.BAD_REQUEST, "Danh mục cha không hợp lệ"),
+    CATEGORY_NOT_LEAF(HttpStatus.BAD_REQUEST, "Vui lòng chọn danh mục con cụ thể hoặc danh mục Khác"),
 
     // 401 Unauthorized
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "Chưa xác thực hoặc phiên đăng nhập không hợp lệ"),
@@ -36,6 +41,10 @@ public enum ErrorCode {
     INVALID_STATUS_TRANSITION(HttpStatus.CONFLICT, "Chuyển trạng thái không hợp lệ"),
     CANNOT_BAN_ADMIN(HttpStatus.CONFLICT, "Không thể khóa tài khoản quản trị viên"),
     CATEGORY_IN_USE(HttpStatus.CONFLICT, "Danh mục đang có sản phẩm, không thể xóa"),
+    CATEGORY_HAS_CHILDREN(HttpStatus.CONFLICT, "Không thể xóa danh mục đang có danh mục con"),
+    SYSTEM_CATEGORY_CANNOT_BE_DELETED(HttpStatus.CONFLICT, "Không thể xóa danh mục hệ thống Khác"),
+    SYSTEM_CATEGORY_SLUG_IMMUTABLE(HttpStatus.CONFLICT, "Không thể thay đổi slug của danh mục hệ thống Khác"),
+    SYSTEM_CATEGORY_HIERARCHY_NOT_ALLOWED(HttpStatus.CONFLICT, "Không thể gắn danh mục cha hoặc danh mục con cho danh mục hệ thống Khác"),
     ORDER_EXPIRED(HttpStatus.CONFLICT, "Đơn hàng đã quá hạn thanh toán"),
     ORDER_CANCELLED(HttpStatus.CONFLICT, "Đơn hàng đã bị hủy"),
     OAUTH_EMAIL_CONFLICT_UNVERIFIED(HttpStatus.CONFLICT, "Email này đã được đăng ký nhưng chưa xác minh. Vui lòng đăng nhập bằng mật khẩu hoặc đặt lại mật khẩu qua OTP email trước."),

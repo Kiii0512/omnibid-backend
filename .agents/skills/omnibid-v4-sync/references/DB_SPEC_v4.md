@@ -28,8 +28,8 @@ UTC đồng bộ ba lớp:
 | Bảng | Thay đổi |
 |---|---|
 | users | + `avatar_public_id VARCHAR(255) NULL`, + `token_version INT NOT NULL DEFAULT 0`; thời gian DATETIME(3) |
-| categories | `icon_url VARCHAR(500)` → `icon VARCHAR(50)` (tên icon lucide-react) |
-| products | cột `condition` → **`item_condition`** (thuộc tính Java/JSON vẫn là `condition`); enum condition bỏ `USED`; enum status bỏ `REMOVED` |
+| categories | `icon_url VARCHAR(500)` → `icon VARCHAR(50)` (tên icon lucide-react); V6 thêm `is_system TINYINT(1) NOT NULL DEFAULT 0` + seed `"Khác"` (`slug = 'khac'`, `is_system = 1`); V7 thêm `parent_id BIGINT NULL` (FK tự tham chiếu `ON DELETE RESTRICT`), `display_order INT NOT NULL DEFAULT 0`, index `(parent_id, display_order)` và seed chuẩn 51 danh mục 2 cấp (9 cha thường + `khac` + 41 con) |
+| products | cột `condition` → **`item_condition`** (thuộc tính Java/JSON vẫn là `condition`); enum condition bỏ `USED`; enum status bỏ `REMOVED`; V6 thêm `custom_category_name VARCHAR(100) NULL` |
 | product_images | `public_id` → **NOT NULL** |
 | auctions | DECIMAL(15,0); bỏ cột `version`; + `active_product_id` cột sinh STORED + `UNIQUE uq_auctions_active_product` (BR-15); + `updated_at` |
 | bids | **bỏ** `status`, `invalid_reason`; giữ `UNIQUE (auction_id, amount)`; index `(auction_id, created_at)` |

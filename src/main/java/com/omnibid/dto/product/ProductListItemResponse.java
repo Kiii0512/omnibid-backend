@@ -10,6 +10,7 @@ public record ProductListItemResponse(
         String title,
         Long categoryId,
         String categoryName,
+        String customCategoryName,
         ProductCondition condition,
         ProductStatus status,
         String primaryImageUrl,

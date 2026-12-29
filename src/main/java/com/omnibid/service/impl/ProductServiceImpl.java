@@ -80,9 +80,10 @@ public class ProductServiceImpl implements ProductService {
         List<ImageValidator.ValidatedImage> validatedImages =
                 imageValidator.validateAll(files, MIN_PRODUCT_IMAGES, MAX_PRODUCT_IMAGES);
 
-        if (!categoryRepository.existsById(request.categoryId())) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy danh mục");
-        }
+        Category precheckCategory = categoryRepository.findById(request.categoryId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy danh mục"));
+        validateSelectableCategory(precheckCategory);
+        resolveCustomCategoryName(precheckCategory, request.customCategoryName());
 
         // Bước 2: upload lên Cloudinary ngoài transaction
         String folder = normalizeBaseFolder() + "/products";
@@ -93,10 +94,13 @@ public class ProductServiceImpl implements ProductService {
             return transactionTemplate.execute(status -> {
                 Category category = categoryRepository.findById(request.categoryId())
                         .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy danh mục"));
+                validateSelectableCategory(category);
+                String customCategoryName = resolveCustomCategoryName(category, request.customCategoryName());
 
                 Product product = Product.builder()
                         .sellerId(sellerId)
                         .categoryId(category.getId())
+                        .customCategoryName(customCategoryName)
                         .title(request.title().trim())
                         .description(request.description().trim())
                         .condition(request.condition())
@@ -165,6 +169,7 @@ public class ProductServiceImpl implements ProductService {
                     product.getTitle(),
                     product.getCategoryId(),
                     categoryNames.get(product.getCategoryId()),
+                    product.getCustomCategoryName(),
                     product.getCondition(),
                     product.getStatus(),
                     resolvePrimaryImageUrl(imgs),
@@ -191,9 +196,11 @@ public class ProductServiceImpl implements ProductService {
             throw new BusinessException(ErrorCode.PRODUCT_NOT_EDITABLE, "Chỉ được sửa sản phẩm khi ở trạng thái AVAILABLE");
         }
 
-        if (request.categoryId() != null && !categoryRepository.existsById(request.categoryId())) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy danh mục");
-        }
+        Long previousCategoryId = product.getCategoryId();
+        Long targetCategoryId = request.categoryId() != null ? request.categoryId() : previousCategoryId;
+        Category targetCategory = categoryRepository.findById(targetCategoryId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy danh mục"));
+        validateSelectableCategory(targetCategory);
 
         if (request.title() != null) {
             if (request.title().isBlank()) {
@@ -219,7 +226,16 @@ public class ProductServiceImpl implements ProductService {
             product.setCondition(request.condition());
         }
         if (request.categoryId() != null) {
-            product.setCategoryId(request.categoryId());
+            product.setCategoryId(targetCategoryId);
+        }
+
+        if (targetCategory.isSystemCategory()) {
+            String candidateCustomName = request.customCategoryName() != null
+                    ? request.customCategoryName()
+                    : (targetCategoryId.equals(previousCategoryId) ? product.getCustomCategoryName() : null);
+            product.setCustomCategoryName(resolveCustomCategoryName(targetCategory, candidateCustomName));
+        } else {
+            product.setCustomCategoryName(null);
         }
 
         Product updated = productRepository.save(product);
@@ -427,6 +443,7 @@ public class ProductServiceImpl implements ProductService {
                 product.getDescription(),
                 product.getCategoryId(),
                 categoryName,
+                product.getCustomCategoryName(),
                 product.getCondition(),
                 product.getStatus(),
                 resolvePrimaryImageUrl(images),
@@ -437,6 +454,40 @@ public class ProductServiceImpl implements ProductService {
                 product.getCreatedAt(),
                 product.getUpdatedAt()
         );
+    }
+
+    private void validateSelectableCategory(Category category) {
+        if (!category.isSystemCategory() && categoryRepository.existsByParentId(category.getId())) {
+            throw new BusinessException(
+                    ErrorCode.CATEGORY_NOT_LEAF,
+                    ErrorCode.CATEGORY_NOT_LEAF.getDefaultMessage(),
+                    Map.of("fields", Map.of("categoryId", ErrorCode.CATEGORY_NOT_LEAF.getDefaultMessage()))
+            );
+        }
+    }
+
+    private String resolveCustomCategoryName(Category category, String rawCustomCategoryName) {
+        if (!category.isSystemCategory()) {
+            return null;
+        }
+        String normalized = rawCustomCategoryName == null
+                ? null
+                : rawCustomCategoryName.trim().replaceAll("\\s+", " ");
+        if (normalized == null || normalized.isEmpty()) {
+            throw new BusinessException(
+                    ErrorCode.CUSTOM_CATEGORY_NAME_REQUIRED,
+                    ErrorCode.CUSTOM_CATEGORY_NAME_REQUIRED.getDefaultMessage(),
+                    Map.of("fields", Map.of("customCategoryName", ErrorCode.CUSTOM_CATEGORY_NAME_REQUIRED.getDefaultMessage()))
+            );
+        }
+        if (normalized.length() < 2 || normalized.length() > 100) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_CUSTOM_CATEGORY_NAME,
+                    ErrorCode.INVALID_CUSTOM_CATEGORY_NAME.getDefaultMessage(),
+                    Map.of("fields", Map.of("customCategoryName", ErrorCode.INVALID_CUSTOM_CATEGORY_NAME.getDefaultMessage()))
+            );
+        }
+        return normalized;
     }
 
     private String resolvePrimaryImageUrl(List<ProductImage> images) {

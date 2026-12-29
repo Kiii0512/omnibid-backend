@@ -29,6 +29,9 @@ public class Product {
     @Column(name = "category_id", nullable = false)
     private Long categoryId;
 
+    @Column(name = "custom_category_name", length = 100)
+    private String customCategoryName;
+
     @Column(nullable = false)
     private String title;
 
