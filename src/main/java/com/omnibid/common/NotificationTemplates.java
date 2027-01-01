@@ -245,6 +245,22 @@ public final class NotificationTemplates {
         return title + " vừa được đăng khớp với tiêu chí tìm kiếm đã lưu của bạn.";
     }
 
+    // 12. ORDER_CHAT_MESSAGE
+    public static String orderChatMessageTitle(Long orderId) {
+        return "Tin nhắn mới trong đơn hàng #" + orderId;
+    }
+
+    public static String orderChatMessageContent(Long orderId, String senderName, String preview) {
+        String who = (senderName != null && !senderName.isBlank()) ? senderName : "Đối tác giao dịch";
+        String snippet = (preview != null && !preview.isBlank()) ? preview.trim() : "";
+        if (snippet.length() > 120) {
+            snippet = snippet.substring(0, 120) + "...";
+        }
+        return snippet.isEmpty()
+                ? who + " vừa gửi tin nhắn mới trong đơn hàng #" + orderId + "."
+                : who + ": " + snippet;
+    }
+
     public static TemplateResult forType(NotificationType type) {
         if (type == null) {
             return new TemplateResult("Thông báo hệ thống", "Bạn có thông báo mới.");
@@ -261,6 +277,7 @@ public final class NotificationTemplates {
             case WATCHLIST_STARTING_SOON -> new TemplateResult(watchlistStartingSoonTitle("Sản phẩm mẫu"), watchlistStartingSoonContent(1L, "Sản phẩm mẫu", Instant.now()));
             case NEW_REVIEW -> new TemplateResult(newReviewTitle(5), newReviewContent(1L, 5, "Nguyễn Văn A"));
             case SAVED_SEARCH_MATCH -> new TemplateResult(savedSearchMatchTitle("Đồng hồ cổ"), savedSearchMatchContent("Seiko 6139"));
+            case ORDER_CHAT_MESSAGE -> new TemplateResult(orderChatMessageTitle(1L), orderChatMessageContent(1L, "Nguyễn Văn A", "Khi nào bạn giao hàng?"));
         };
     }
 }

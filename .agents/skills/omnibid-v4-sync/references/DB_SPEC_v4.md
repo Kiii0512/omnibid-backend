@@ -33,9 +33,9 @@ UTC đồng bộ ba lớp:
 | product_images | `public_id` → **NOT NULL** |
 | auctions | DECIMAL(15,0); bỏ cột `version`; + `active_product_id` cột sinh STORED + `UNIQUE uq_auctions_active_product` (BR-15); + `updated_at`; V8 thêm `ending_soon_notified_at DATETIME(3) NULL`; V9 thêm `leader_ending_soon_email_sent_at DATETIME(3) NULL` + index `idx_auctions_leader_ending_soon (status, leader_ending_soon_email_sent_at, end_time)`; V10 thêm `extension_count INT NOT NULL DEFAULT 0`, `original_end_time DATETIME(3) NULL`; V11 thêm `opening_soon_notified_at DATETIME(3) NULL`, `watch_count INT NOT NULL DEFAULT 0`, index `idx_auctions_opening_soon`; V12 thêm `relisted_from_auction_id BIGINT NULL` (FK tự tham chiếu), `saved_search_notified_at DATETIME(3) NULL`, index `idx_auctions_relisted_from`, `idx_auctions_saved_search_scan` |
 | bids | **bỏ** `status`, `invalid_reason`; giữ `UNIQUE (auction_id, amount)`; index `(auction_id, created_at)`; V10 thêm `is_auto TINYINT(1) NOT NULL DEFAULT 0`; bảng phụ V10: `auto_bids (auction_id, user_id, max_amount DECIMAL(15,0), status, created_at, updated_at)` |
-| orders | bỏ `delivered_at`, `reminder_24h_sent_at`, `reminder_2h_sent_at`; + `tracking_code VARCHAR(50)`, + `shipped_at`; V8 thêm `winner_email_sent_at DATETIME(3) NULL` |
+| orders | bỏ `delivered_at`, `reminder_24h_sent_at`, `reminder_2h_sent_at`; + `tracking_code VARCHAR(50)`, + `shipped_at`; V8 thêm `winner_email_sent_at DATETIME(3) NULL`; bảng phụ V13: `order_chat_messages (order_id, sender_id, content, created_at, read_at)` |
 | payments | method chỉ `MOCK_CARD`; status chỉ `SUCCESS`/`FAILED` (bỏ PENDING); bỏ `transaction_ref`, `pending_order_id` |
-| notifications | V8+V11 mở rộng `type` ∈ `OUTBID, AUCTION_RESULT, AUCTION_CANCELLED, ORDER_UPDATE, REPORT_RESOLVED, AUCTION_ENDING_SOON, ACCOUNT_WARNING, ACCOUNT_BANNED, WATCHLIST_STARTING_SOON, NEW_REVIEW, SAVED_SEARCH_MATCH`; `ref_type` ∈ AUCTION/ORDER/REPORT/USER |
+| notifications | V8+V11+V13 mở rộng `type` ∈ `OUTBID, AUCTION_RESULT, AUCTION_CANCELLED, ORDER_UPDATE, REPORT_RESOLVED, AUCTION_ENDING_SOON, ACCOUNT_WARNING, ACCOUNT_BANNED, WATCHLIST_STARTING_SOON, NEW_REVIEW, SAVED_SEARCH_MATCH, ORDER_CHAT_MESSAGE`; `ref_type` ∈ AUCTION/ORDER/REPORT/USER |
 | reports | bỏ `report_type`, `action`; `order_id` → **`reported_order_id`**; CHECK ≥ 1 trong 3 cột đối tượng |
 
 ## 4. Cột sinh (generated) trong JPA

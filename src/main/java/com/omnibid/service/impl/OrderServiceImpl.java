@@ -28,6 +28,7 @@ import com.omnibid.repository.UserRepository;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.security.OrderAccessPolicy;
 import com.omnibid.service.NotificationService;
+import com.omnibid.service.OrderChatWebSocketPublisher;
 import com.omnibid.service.OrderLifecycleSupport;
 import com.omnibid.service.OrderService;
 import com.omnibid.service.ShopService;
@@ -67,6 +68,7 @@ public class OrderServiceImpl implements OrderService {
     private final Clock clock;
     private final NotificationService notificationService;
     private final ShopService shopService;
+    private final OrderChatWebSocketPublisher orderChatWebSocketPublisher;
 
     @Autowired
     public OrderServiceImpl(
@@ -79,7 +81,8 @@ public class OrderServiceImpl implements OrderService {
             AppProperties appProperties,
             Clock clock,
             NotificationService notificationService,
-            ShopService shopService
+            ShopService shopService,
+            OrderChatWebSocketPublisher orderChatWebSocketPublisher
     ) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
@@ -91,6 +94,7 @@ public class OrderServiceImpl implements OrderService {
         this.clock = clock;
         this.notificationService = notificationService;
         this.shopService = shopService;
+        this.orderChatWebSocketPublisher = orderChatWebSocketPublisher;
     }
 
     public OrderServiceImpl(
@@ -106,7 +110,7 @@ public class OrderServiceImpl implements OrderService {
     ) {
         this(orderRepository, productRepository, productImageRepository, userRepository,
                 orderAccessPolicy, orderLifecycleSupport, appProperties, clock,
-                notificationService, null);
+                notificationService, null, null);
     }
 
     @Override
@@ -288,6 +292,9 @@ public class OrderServiceImpl implements OrderService {
 
         if (shopService != null) {
             shopService.incrementCompletedOrders(order.getSellerId());
+        }
+        if (orderChatWebSocketPublisher != null) {
+            orderChatWebSocketPublisher.publishChatClosed(order);
         }
 
         notificationService.notify(

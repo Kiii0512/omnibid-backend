@@ -26,6 +26,7 @@ public class AppProperties {
     private Moderation moderation = new Moderation();
     private Reputation reputation = new Reputation();
     private SavedSearch savedSearch = new SavedSearch();
+    private Chat chat = new Chat();
     private String frontendUrl = "http://localhost:3000";
 
     @Getter
@@ -173,5 +174,14 @@ public class AppProperties {
     @Setter
     public static class SavedSearch {
         private int maxPerUser = 10;
+    }
+
+    @Getter
+    @Setter
+    public static class Chat {
+        private int maxMessageLength = 1000;
+        private int defaultPageSize = 50;
+        private int maxPageSize = 100;
+        private int maxConversations = 50;
     }
 }

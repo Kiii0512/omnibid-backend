@@ -26,6 +26,7 @@ import com.omnibid.repository.UserStrikeRepository;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.security.RefreshTokenService;
 import com.omnibid.service.NotificationService;
+import com.omnibid.service.OrderChatWebSocketPublisher;
 import com.omnibid.service.WebSocketPublisher;
 import com.omnibid.service.admin.AdminUserService;
 import lombok.extern.slf4j.Slf4j;
@@ -55,6 +56,7 @@ public class AdminUserServiceImpl implements AdminUserService {
     private final ProductRepository productRepository;
     private final NotificationService notificationService;
     private final WebSocketPublisher webSocketPublisher;
+    private final OrderChatWebSocketPublisher orderChatWebSocketPublisher;
     private final RefreshTokenService refreshTokenService;
     private final UserStrikeRepository userStrikeRepository;
     private final AppProperties appProperties;
@@ -68,6 +70,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             ProductRepository productRepository,
             NotificationService notificationService,
             WebSocketPublisher webSocketPublisher,
+            OrderChatWebSocketPublisher orderChatWebSocketPublisher,
             RefreshTokenService refreshTokenService,
             UserStrikeRepository userStrikeRepository,
             AppProperties appProperties,
@@ -79,6 +82,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         this.productRepository = productRepository;
         this.notificationService = notificationService;
         this.webSocketPublisher = webSocketPublisher;
+        this.orderChatWebSocketPublisher = orderChatWebSocketPublisher;
         this.refreshTokenService = refreshTokenService;
         this.userStrikeRepository = userStrikeRepository;
         this.appProperties = appProperties;
@@ -93,10 +97,26 @@ public class AdminUserServiceImpl implements AdminUserService {
             NotificationService notificationService,
             WebSocketPublisher webSocketPublisher,
             RefreshTokenService refreshTokenService,
+            UserStrikeRepository userStrikeRepository,
+            AppProperties appProperties,
             Clock clock
     ) {
         this(userRepository, auctionRepository, orderRepository, productRepository, notificationService,
-                webSocketPublisher, refreshTokenService, null, new AppProperties(), clock);
+                webSocketPublisher, null, refreshTokenService, userStrikeRepository, appProperties, clock);
+    }
+
+    public AdminUserServiceImpl(
+            UserRepository userRepository,
+            AuctionRepository auctionRepository,
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            NotificationService notificationService,
+            WebSocketPublisher webSocketPublisher,
+            RefreshTokenService refreshTokenService,
+            Clock clock
+    ) {
+        this(userRepository, auctionRepository, orderRepository, productRepository, notificationService,
+                webSocketPublisher, null, refreshTokenService, null, new AppProperties(), clock);
     }
 
     @Override
@@ -178,7 +198,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                     o.cancel(orderCancelReason, now);
                     orderRepository.save(o);
                     Long otherPartyId = userIsBuyer ? o.getSellerId() : o.getBuyerId();
-                    cancelledOrders.add(new CancelledOrderNotice(o.getId(), otherPartyId, orderCancelReason));
+                    cancelledOrders.add(new CancelledOrderNotice(o, otherPartyId, orderCancelReason));
                     if (o.getProductId() != null) {
                         productIdsToRelease.add(o.getProductId());
                     }
@@ -205,11 +225,14 @@ public class AdminUserServiceImpl implements AdminUserService {
             notificationService.notify(
                     notice.recipientId(),
                     NotificationType.ORDER_UPDATE,
-                    NotificationTemplates.orderCancelledTitle(notice.orderId(), notice.reason()),
-                    NotificationTemplates.orderCancelledContent(notice.orderId(), notice.reason()),
+                    NotificationTemplates.orderCancelledTitle(notice.order().getId(), notice.reason()),
+                    NotificationTemplates.orderCancelledContent(notice.order().getId(), notice.reason()),
                     "ORDER",
-                    notice.orderId()
+                    notice.order().getId()
             );
+            if (orderChatWebSocketPublisher != null) {
+                orderChatWebSocketPublisher.publishChatClosed(notice.order());
+            }
         }
 
         log.info("Admin {} action=USER_BAN target=USER:{} reason={} cancelledAuctions={} cancelledOrders={}",
@@ -252,5 +275,5 @@ public class AdminUserServiceImpl implements AdminUserService {
         return new AdminUnbanUserResponse(userId, UserStatus.ACTIVE);
     }
 
-    private record CancelledOrderNotice(Long orderId, Long recipientId, String reason) {}
+    private record CancelledOrderNotice(Order order, Long recipientId, String reason) {}
 }

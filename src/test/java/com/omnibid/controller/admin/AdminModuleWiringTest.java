@@ -13,6 +13,7 @@ import com.omnibid.repository.UserStrikeRepository;
 import com.omnibid.security.RefreshTokenService;
 import com.omnibid.service.CategoryService;
 import com.omnibid.service.NotificationService;
+import com.omnibid.service.OrderChatWebSocketPublisher;
 import com.omnibid.service.ReportService;
 import com.omnibid.service.UserStrikeService;
 import com.omnibid.service.WebSocketPublisher;
@@ -54,6 +55,7 @@ class AdminModuleWiringTest {
         @Bean CategoryRepository categoryRepository() { return Mockito.mock(CategoryRepository.class); }
         @Bean NotificationService notificationService() { return Mockito.mock(NotificationService.class); }
         @Bean WebSocketPublisher webSocketPublisher() { return Mockito.mock(WebSocketPublisher.class); }
+        @Bean OrderChatWebSocketPublisher orderChatWebSocketPublisher() { return Mockito.mock(OrderChatWebSocketPublisher.class); }
         @Bean RefreshTokenService refreshTokenService() { return Mockito.mock(RefreshTokenService.class); }
         @Bean CategoryService categoryService() { return Mockito.mock(CategoryService.class); }
         @Bean ReportService reportService() { return Mockito.mock(ReportService.class); }

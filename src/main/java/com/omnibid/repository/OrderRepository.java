@@ -94,6 +94,15 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     @Query("""
         SELECT o FROM Order o
+        WHERE (o.buyerId = :userId OR o.sellerId = :userId)
+          AND (o.status IN :openStatuses
+               OR EXISTS (SELECT 1 FROM OrderChatMessage m WHERE m.orderId = o.id))
+    """)
+    List<Order> findChatEligibleOrdersByUserId(@Param("userId") Long userId,
+                                               @Param("openStatuses") Collection<OrderStatus> openStatuses);
+
+    @Query("""
+        SELECT o FROM Order o
         WHERE (:status IS NULL OR o.status = :status)
           AND (:buyerId IS NULL OR o.buyerId = :buyerId)
           AND (:sellerId IS NULL OR o.sellerId = :sellerId)

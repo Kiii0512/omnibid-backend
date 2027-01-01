@@ -28,6 +28,7 @@ public class OrderLifecycleSupport {
     private final NotificationService notificationService;
     private final UserStrikeService userStrikeService;
     private final ShopService shopService;
+    private final OrderChatWebSocketPublisher orderChatWebSocketPublisher;
 
     @Autowired
     public OrderLifecycleSupport(
@@ -36,7 +37,8 @@ public class OrderLifecycleSupport {
             PaymentRepository paymentRepository,
             NotificationService notificationService,
             UserStrikeService userStrikeService,
-            ShopService shopService
+            ShopService shopService,
+            OrderChatWebSocketPublisher orderChatWebSocketPublisher
     ) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
@@ -44,6 +46,7 @@ public class OrderLifecycleSupport {
         this.notificationService = notificationService;
         this.userStrikeService = userStrikeService;
         this.shopService = shopService;
+        this.orderChatWebSocketPublisher = orderChatWebSocketPublisher;
     }
 
     public OrderLifecycleSupport(
@@ -53,7 +56,7 @@ public class OrderLifecycleSupport {
             NotificationService notificationService,
             UserStrikeService userStrikeService
     ) {
-        this(orderRepository, productRepository, paymentRepository, notificationService, userStrikeService, null);
+        this(orderRepository, productRepository, paymentRepository, notificationService, userStrikeService, null, null);
     }
 
     public OrderLifecycleSupport(
@@ -62,7 +65,7 @@ public class OrderLifecycleSupport {
             PaymentRepository paymentRepository,
             NotificationService notificationService
     ) {
-        this(orderRepository, productRepository, paymentRepository, notificationService, null, null);
+        this(orderRepository, productRepository, paymentRepository, notificationService, null, null, null);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -90,6 +93,9 @@ public class OrderLifecycleSupport {
         if (product != null) {
             product.release();
             productRepository.save(product);
+        }
+        if (orderChatWebSocketPublisher != null) {
+            orderChatWebSocketPublisher.publishChatClosed(order);
         }
 
         if (userStrikeService != null) {
@@ -147,6 +153,9 @@ public class OrderLifecycleSupport {
 
         if (shopService != null) {
             shopService.incrementCompletedOrders(order.getSellerId());
+        }
+        if (orderChatWebSocketPublisher != null) {
+            orderChatWebSocketPublisher.publishChatClosed(order);
         }
 
         notificationService.notify(

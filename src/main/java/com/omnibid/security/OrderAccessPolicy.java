@@ -26,4 +26,33 @@ public class OrderAccessPolicy {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Chỉ người bán mới được phép thực hiện thao tác này");
         }
     }
+
+    public boolean canViewChat(Order order, CurrentUser user) {
+        if (order == null || user == null) {
+            return false;
+        }
+        return user.isAdmin()
+                || user.id().equals(order.getBuyerId())
+                || user.id().equals(order.getSellerId());
+    }
+
+    public void requireChatViewer(Order order, CurrentUser user) {
+        if (!canViewChat(order, user)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Bạn không có quyền xem trò chuyện của đơn hàng này");
+        }
+    }
+
+    public void requireChatParticipant(Order order, CurrentUser user) {
+        if (user == null) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Bạn không có quyền tham gia trò chuyện của đơn hàng này");
+        }
+        boolean isParty = user.id().equals(order.getBuyerId()) || user.id().equals(order.getSellerId());
+        if (isParty) {
+            return;
+        }
+        if (user.isAdmin()) {
+            throw new BusinessException(ErrorCode.ORDER_CHAT_ADMIN_READ_ONLY);
+        }
+        throw new BusinessException(ErrorCode.FORBIDDEN, "Bạn không có quyền tham gia trò chuyện của đơn hàng này");
+    }
 }

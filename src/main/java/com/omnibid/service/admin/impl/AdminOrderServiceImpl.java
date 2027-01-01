@@ -21,9 +21,10 @@ import com.omnibid.repository.ProductRepository;
 import com.omnibid.repository.UserRepository;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.service.NotificationService;
+import com.omnibid.service.OrderChatWebSocketPublisher;
 import com.omnibid.service.admin.AdminOrderService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -40,7 +41,6 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AdminOrderServiceImpl implements AdminOrderService {
 
     private static final Set<String> ORDER_SORT_FIELDS = Set.of("createdAt", "id", "finalPrice", "paymentDeadline");
@@ -51,7 +51,42 @@ public class AdminOrderServiceImpl implements AdminOrderService {
     private final UserRepository userRepository;
     private final PaymentRepository paymentRepository;
     private final NotificationService notificationService;
+    private final OrderChatWebSocketPublisher orderChatWebSocketPublisher;
     private final Clock clock;
+
+    @Autowired
+    public AdminOrderServiceImpl(
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            UserRepository userRepository,
+            PaymentRepository paymentRepository,
+            NotificationService notificationService,
+            OrderChatWebSocketPublisher orderChatWebSocketPublisher,
+            Clock clock
+    ) {
+        this.orderRepository = orderRepository;
+        this.productRepository = productRepository;
+        this.productImageRepository = productImageRepository;
+        this.userRepository = userRepository;
+        this.paymentRepository = paymentRepository;
+        this.notificationService = notificationService;
+        this.orderChatWebSocketPublisher = orderChatWebSocketPublisher;
+        this.clock = clock;
+    }
+
+    public AdminOrderServiceImpl(
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            UserRepository userRepository,
+            PaymentRepository paymentRepository,
+            NotificationService notificationService,
+            Clock clock
+    ) {
+        this(orderRepository, productRepository, productImageRepository, userRepository,
+                paymentRepository, notificationService, null, clock);
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -131,6 +166,9 @@ public class AdminOrderServiceImpl implements AdminOrderService {
         }
 
         AdminServiceSupport.notifyOrderCancelledBoth(notificationService, order, reason);
+        if (orderChatWebSocketPublisher != null) {
+            orderChatWebSocketPublisher.publishChatClosed(order);
+        }
 
         log.info("Admin {} action=ORDER_CANCEL target=ORDER:{} reason={}", admin.id(), orderId, reason);
         return buildAdminOrderDetail(order);

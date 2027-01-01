@@ -24,10 +24,11 @@ import com.omnibid.repository.ProductRepository;
 import com.omnibid.repository.UserRepository;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.service.NotificationService;
+import com.omnibid.service.OrderChatWebSocketPublisher;
 import com.omnibid.service.WebSocketPublisher;
 import com.omnibid.service.admin.AdminProductService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -44,7 +45,6 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AdminProductServiceImpl implements AdminProductService {
 
     private static final Set<String> PRODUCT_SORT_FIELDS = Set.of("createdAt", "id", "title");
@@ -57,7 +57,48 @@ public class AdminProductServiceImpl implements AdminProductService {
     private final OrderRepository orderRepository;
     private final NotificationService notificationService;
     private final WebSocketPublisher webSocketPublisher;
+    private final OrderChatWebSocketPublisher orderChatWebSocketPublisher;
     private final Clock clock;
+
+    @Autowired
+    public AdminProductServiceImpl(
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            CategoryRepository categoryRepository,
+            UserRepository userRepository,
+            AuctionRepository auctionRepository,
+            OrderRepository orderRepository,
+            NotificationService notificationService,
+            WebSocketPublisher webSocketPublisher,
+            OrderChatWebSocketPublisher orderChatWebSocketPublisher,
+            Clock clock
+    ) {
+        this.productRepository = productRepository;
+        this.productImageRepository = productImageRepository;
+        this.categoryRepository = categoryRepository;
+        this.userRepository = userRepository;
+        this.auctionRepository = auctionRepository;
+        this.orderRepository = orderRepository;
+        this.notificationService = notificationService;
+        this.webSocketPublisher = webSocketPublisher;
+        this.orderChatWebSocketPublisher = orderChatWebSocketPublisher;
+        this.clock = clock;
+    }
+
+    public AdminProductServiceImpl(
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            CategoryRepository categoryRepository,
+            UserRepository userRepository,
+            AuctionRepository auctionRepository,
+            OrderRepository orderRepository,
+            NotificationService notificationService,
+            WebSocketPublisher webSocketPublisher,
+            Clock clock
+    ) {
+        this(productRepository, productImageRepository, categoryRepository, userRepository,
+                auctionRepository, orderRepository, notificationService, webSocketPublisher, null, clock);
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -214,6 +255,9 @@ public class AdminProductServiceImpl implements AdminProductService {
         }
         for (Order ord : cancelledOrders) {
             AdminServiceSupport.notifyOrderCancelledBoth(notificationService, ord, hideReason);
+            if (orderChatWebSocketPublisher != null) {
+                orderChatWebSocketPublisher.publishChatClosed(ord);
+            }
         }
 
         log.info("Admin {} action=PRODUCT_HIDE target=PRODUCT:{} reason={} cancelledAuctions={} cancelledOrders={}",

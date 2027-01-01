@@ -26,6 +26,7 @@ public enum ErrorCode {
     FORBIDDEN(HttpStatus.FORBIDDEN, "Bạn không có quyền thực hiện hành động này"),
     ACCOUNT_BANNED(HttpStatus.FORBIDDEN, "Tài khoản đã bị khóa"),
     EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "Vui lòng xác minh email trước khi thực hiện thao tác này"),
+    ORDER_CHAT_ADMIN_READ_ONLY(HttpStatus.FORBIDDEN, "Quản trị viên chỉ có quyền xem lịch sử trò chuyện của đơn hàng"),
 
     // 404 Not Found
     NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy tài nguyên"),
@@ -52,6 +53,7 @@ public enum ErrorCode {
     AUCTION_NOT_WATCHABLE(HttpStatus.CONFLICT, "Chỉ có thể theo dõi phiên đấu giá đang diễn ra hoặc sắp diễn ra"),
     AUCTION_NOT_RELISTABLE(HttpStatus.CONFLICT, "Không thể đăng lại phiên đấu giá này ở trạng thái hiện tại"),
     SAVED_SEARCH_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "Bạn đã đạt giới hạn tối đa số bộ lọc tìm kiếm đã lưu"),
+    ORDER_CHAT_CLOSED(HttpStatus.CONFLICT, "Phòng trò chuyện của đơn hàng này đã đóng và chỉ cho phép xem lại lịch sử"),
     CATEGORY_IN_USE(HttpStatus.CONFLICT, "Danh mục đang có sản phẩm, không thể xóa"),
     CATEGORY_HAS_CHILDREN(HttpStatus.CONFLICT, "Không thể xóa danh mục đang có danh mục con"),
     SYSTEM_CATEGORY_CANNOT_BE_DELETED(HttpStatus.CONFLICT, "Không thể xóa danh mục hệ thống Khác"),
