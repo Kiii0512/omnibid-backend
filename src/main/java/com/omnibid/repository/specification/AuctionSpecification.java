@@ -4,8 +4,10 @@ import com.omnibid.common.SearchKeywordUtils;
 import com.omnibid.entity.Auction;
 import com.omnibid.entity.Category;
 import com.omnibid.entity.Product;
+import com.omnibid.entity.Shop;
 import com.omnibid.enums.AuctionStatus;
 import com.omnibid.enums.ProductStatus;
+import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
@@ -50,7 +52,35 @@ public final class AuctionSpecification {
     ) {
         return buildFilter(
                 keyword, categoryId, minPrice, maxPrice, status, endBefore,
-                null, true, true, prioritizeActiveWithSort
+                null, true, true, prioritizeActiveWithSort, null
+        );
+    }
+
+    public static Specification<Auction> publicFilter(
+            String keyword,
+            Long categoryId,
+            BigDecimal minPrice,
+            BigDecimal maxPrice,
+            AuctionStatus status,
+            Instant endBefore,
+            Sort prioritizeActiveWithSort,
+            Sort customSort
+    ) {
+        return buildFilter(
+                keyword, categoryId, minPrice, maxPrice, status, endBefore,
+                null, true, true, prioritizeActiveWithSort, customSort
+        );
+    }
+
+    public static Specification<Auction> publicFilterForSeller(
+            Long sellerId,
+            AuctionStatus status,
+            Sort prioritizeActiveWithSort,
+            Sort customSort
+    ) {
+        return buildFilter(
+                null, null, null, null, status, null,
+                sellerId, true, true, prioritizeActiveWithSort, customSort
         );
     }
 
@@ -59,7 +89,7 @@ public final class AuctionSpecification {
             AuctionStatus status,
             String keyword
     ) {
-        return buildFilter(keyword, null, null, null, status, null, sellerId, false, false, null);
+        return buildFilter(keyword, null, null, null, status, null, sellerId, false, false, null, null);
     }
 
     private static Specification<Auction> buildFilter(
@@ -72,7 +102,8 @@ public final class AuctionSpecification {
             Long sellerId,
             boolean excludeHiddenProducts,
             boolean defaultOpenStatuses,
-            Sort prioritizeActiveWithSort
+            Sort prioritizeActiveWithSort,
+            Sort customSort
     ) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -136,19 +167,33 @@ public final class AuctionSpecification {
                 predicates.add(root.get("productId").in(subquery));
             }
 
-            if (prioritizeActiveWithSort != null
+            Sort effectiveCustomSort = prioritizeActiveWithSort != null ? prioritizeActiveWithSort : customSort;
+            if (effectiveCustomSort != null
+                    && effectiveCustomSort.isSorted()
                     && query != null
                     && query.getResultType() != Long.class
                     && query.getResultType() != long.class) {
                 List<Order> orders = new ArrayList<>();
-                orders.add(cb.asc(
-                        cb.<Integer>selectCase()
-                                .when(cb.equal(root.get("status"), AuctionStatus.ACTIVE), 0)
-                                .otherwise(1)
-                ));
-                for (Sort.Order sortOrder : prioritizeActiveWithSort) {
-                    Path<?> path = root.get(sortOrder.getProperty());
-                    orders.add(sortOrder.isAscending() ? cb.asc(path) : cb.desc(path));
+                if (prioritizeActiveWithSort != null) {
+                    orders.add(cb.asc(
+                            cb.<Integer>selectCase()
+                                    .when(cb.equal(root.get("status"), AuctionStatus.ACTIVE), 0)
+                                    .otherwise(1)
+                    ));
+                }
+                for (Sort.Order sortOrder : effectiveCustomSort) {
+                    if ("sellerRating".equals(sortOrder.getProperty())) {
+                        Subquery<BigDecimal> shopScoreSubquery = query.subquery(BigDecimal.class);
+                        Root<Shop> shopRoot = shopScoreSubquery.from(Shop.class);
+                        shopScoreSubquery.select(shopRoot.get("weightedScore"));
+                        shopScoreSubquery.where(cb.equal(shopRoot.get("ownerId"), root.get("sellerId")));
+                        Expression<BigDecimal> scoreExpr = cb.coalesce(shopScoreSubquery, BigDecimal.ZERO);
+                        orders.add(sortOrder.isAscending() ? cb.asc(scoreExpr) : cb.desc(scoreExpr));
+                        orders.add(cb.asc(root.get("endTime")));
+                    } else {
+                        Path<?> path = root.get(sortOrder.getProperty());
+                        orders.add(sortOrder.isAscending() ? cb.asc(path) : cb.desc(path));
+                    }
                 }
                 query.orderBy(orders);
             }

@@ -2,6 +2,7 @@ package com.omnibid.scheduler;
 
 import com.omnibid.service.AuctionAlertService;
 import com.omnibid.service.AuctionService;
+import com.omnibid.service.SavedSearchMatcherService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,15 +16,25 @@ public class AuctionScheduler {
 
     private final AuctionService auctionService;
     private final AuctionAlertService auctionAlertService;
+    private final SavedSearchMatcherService savedSearchMatcherService;
 
     @Autowired
-    public AuctionScheduler(AuctionService auctionService, AuctionAlertService auctionAlertService) {
+    public AuctionScheduler(
+            AuctionService auctionService,
+            AuctionAlertService auctionAlertService,
+            SavedSearchMatcherService savedSearchMatcherService
+    ) {
         this.auctionService = auctionService;
         this.auctionAlertService = auctionAlertService;
+        this.savedSearchMatcherService = savedSearchMatcherService;
+    }
+
+    public AuctionScheduler(AuctionService auctionService, AuctionAlertService auctionAlertService) {
+        this(auctionService, auctionAlertService, null);
     }
 
     public AuctionScheduler(AuctionService auctionService) {
-        this(auctionService, null);
+        this(auctionService, null, null);
     }
 
     @Scheduled(fixedDelayString = "${app.scheduler.interval-seconds:10}", timeUnit = TimeUnit.SECONDS)
@@ -42,6 +53,12 @@ public class AuctionScheduler {
 
         if (auctionAlertService != null) {
             try {
+                auctionAlertService.notifyOpeningSoonWatchers();
+            } catch (Exception e) {
+                log.error("Error during sending opening-soon watchlist notifications", e);
+            }
+
+            try {
                 auctionAlertService.notifyEndingSoonAuctions();
             } catch (Exception e) {
                 log.error("Error during sending ending-soon auction notifications", e);
@@ -57,6 +74,14 @@ public class AuctionScheduler {
                 auctionAlertService.dispatchPendingWinnerEmails();
             } catch (Exception e) {
                 log.error("Error during dispatching pending winner emails", e);
+            }
+        }
+
+        if (savedSearchMatcherService != null) {
+            try {
+                savedSearchMatcherService.matchPendingActiveAuctions();
+            } catch (Exception e) {
+                log.error("Error during matching saved searches for active auctions", e);
             }
         }
     }

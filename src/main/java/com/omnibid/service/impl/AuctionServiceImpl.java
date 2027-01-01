@@ -57,7 +57,8 @@ public class AuctionServiceImpl implements AuctionService {
             "endTime,asc",
             "createdAt,desc",
             "currentPrice,asc",
-            "currentPrice,desc"
+            "currentPrice,desc",
+            "sellerRating,desc"
     );
 
     private static final Set<String> MY_AUCTION_SORT_FIELDS = Set.of(
@@ -172,17 +173,46 @@ public class AuctionServiceImpl implements AuctionService {
             Instant endBefore,
             Pageable pageable
     ) {
+        return searchAuctions(keyword, categoryId, minPrice, maxPrice, status, endBefore, pageable, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<AuctionSummaryResponse> searchAuctions(
+            String keyword,
+            Long categoryId,
+            BigDecimal minPrice,
+            BigDecimal maxPrice,
+            AuctionStatus status,
+            Instant endBefore,
+            Pageable pageable,
+            Long currentUserId
+    ) {
         SortWhitelist.validateDirections(pageable, PUBLIC_AUCTION_SORTS);
 
         boolean prioritizeActiveFirst = status == null && isEndTimeAscSort(pageable);
+        boolean hasSellerRatingSort = isSellerRatingSort(pageable);
         Sort prioritySort = prioritizeActiveFirst ? pageable.getSort() : null;
-        Pageable effectivePageable = prioritizeActiveFirst ? stripSort(pageable) : pageable;
+        Sort customSort = (!prioritizeActiveFirst && hasSellerRatingSort) ? pageable.getSort() : null;
+        Pageable effectivePageable = (prioritizeActiveFirst || hasSellerRatingSort) ? stripSort(pageable) : pageable;
 
         Specification<Auction> spec = AuctionSpecification.publicFilter(
-                keyword, categoryId, minPrice, maxPrice, status, endBefore, prioritySort
+                keyword, categoryId, minPrice, maxPrice, status, endBefore, prioritySort, customSort
         );
         Page<Auction> page = auctionRepository.findAll(spec, effectivePageable);
-        return auctionMapper.toSummaryPage(page);
+        return auctionMapper.toSummaryPage(page, currentUserId);
+    }
+
+    private boolean isSellerRatingSort(Pageable pageable) {
+        if (pageable == null || pageable.getSort().isUnsorted()) {
+            return false;
+        }
+        for (Sort.Order order : pageable.getSort()) {
+            if ("sellerRating".equals(order.getProperty())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isEndTimeAscSort(Pageable pageable) {

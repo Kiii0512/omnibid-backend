@@ -9,6 +9,7 @@ import com.omnibid.entity.Product;
 import com.omnibid.entity.User;
 import com.omnibid.enums.AuctionStatus;
 import com.omnibid.enums.NotificationType;
+import com.omnibid.enums.OptionalEmailType;
 import com.omnibid.enums.OrderStatus;
 import com.omnibid.enums.ProductStatus;
 import com.omnibid.enums.UserRole;
@@ -19,6 +20,7 @@ import com.omnibid.repository.OrderRepository;
 import com.omnibid.repository.ProductRepository;
 import com.omnibid.repository.UserAuctionViewRepository;
 import com.omnibid.repository.UserRepository;
+import com.omnibid.repository.WatchlistRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
@@ -30,6 +32,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -48,8 +51,10 @@ public class AuctionAlertService {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
+    private final WatchlistRepository watchlistRepository;
     private final NotificationService notificationService;
     private final EmailService emailService;
+    private final OptionalEmailDispatcher optionalEmailDispatcher;
     private final AfterCommitExecutor afterCommitExecutor;
     private final AppProperties appProperties;
     private final Clock clock;
@@ -63,8 +68,10 @@ public class AuctionAlertService {
             OrderRepository orderRepository,
             ProductRepository productRepository,
             UserRepository userRepository,
+            WatchlistRepository watchlistRepository,
             NotificationService notificationService,
             EmailService emailService,
+            OptionalEmailDispatcher optionalEmailDispatcher,
             AfterCommitExecutor afterCommitExecutor,
             AppProperties appProperties,
             Clock clock
@@ -78,8 +85,10 @@ public class AuctionAlertService {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
+        this.watchlistRepository = watchlistRepository;
         this.notificationService = notificationService;
         this.emailService = emailService;
+        this.optionalEmailDispatcher = optionalEmailDispatcher;
         this.afterCommitExecutor = afterCommitExecutor;
         this.appProperties = appProperties;
         this.clock = clock;
@@ -99,8 +108,8 @@ public class AuctionAlertService {
             Clock clock
     ) {
         this(requiresNewTx, auctionRepository, bidRepository, userAuctionViewRepository, orderRepository,
-                productRepository, userRepository, notificationService, emailService,
-                new AfterCommitExecutor(), appProperties, clock);
+                productRepository, userRepository, null, notificationService, emailService,
+                null, new AfterCommitExecutor(), appProperties, clock);
     }
 
     public AuctionAlertService(
@@ -111,8 +120,30 @@ public class AuctionAlertService {
             OrderRepository orderRepository,
             ProductRepository productRepository,
             UserRepository userRepository,
+            WatchlistRepository watchlistRepository,
             NotificationService notificationService,
             EmailService emailService,
+            AfterCommitExecutor afterCommitExecutor,
+            AppProperties appProperties,
+            Clock clock
+    ) {
+        this(requiresNewTx, auctionRepository, bidRepository, userAuctionViewRepository, orderRepository,
+                productRepository, userRepository, watchlistRepository, notificationService, emailService,
+                null, afterCommitExecutor, appProperties, clock);
+    }
+
+    public AuctionAlertService(
+            TransactionTemplate requiresNewTx,
+            AuctionRepository auctionRepository,
+            BidRepository bidRepository,
+            UserAuctionViewRepository userAuctionViewRepository,
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            UserRepository userRepository,
+            WatchlistRepository watchlistRepository,
+            NotificationService notificationService,
+            EmailService emailService,
+            OptionalEmailDispatcher optionalEmailDispatcher,
             AfterCommitExecutor afterCommitExecutor,
             AppProperties appProperties,
             Clock clock
@@ -124,8 +155,10 @@ public class AuctionAlertService {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
+        this.watchlistRepository = watchlistRepository;
         this.notificationService = notificationService;
         this.emailService = emailService;
+        this.optionalEmailDispatcher = optionalEmailDispatcher;
         this.afterCommitExecutor = afterCommitExecutor;
         this.appProperties = appProperties;
         this.clock = clock;
@@ -173,6 +206,12 @@ public class AuctionAlertService {
         if (viewerIds != null) {
             candidateIds.addAll(viewerIds);
         }
+        if (watchlistRepository != null) {
+            List<Long> watcherIds = watchlistRepository.findDistinctUserIdsByAuctionId(auctionId);
+            if (watcherIds != null) {
+                candidateIds.addAll(watcherIds);
+            }
+        }
         candidateIds.remove(auction.getSellerId());
 
         if (!candidateIds.isEmpty()) {
@@ -198,6 +237,84 @@ public class AuctionAlertService {
 
         auction.setEndingSoonNotifiedAt(now);
         auctionRepository.save(auction);
+    }
+
+    public void notifyOpeningSoonWatchers() {
+        if (watchlistRepository == null) {
+            return;
+        }
+        Instant now = clock.instant();
+        Duration window = appProperties.getAuction().getOpeningSoonMinutes();
+        if (window == null || window.isZero() || window.isNegative()) {
+            window = Duration.ofMinutes(15);
+        }
+        Instant cutoff = now.plus(window);
+        int batchSize = Math.max(1, appProperties.getScheduler().getBatchSize());
+
+        List<Long> auctionIds = auctionRepository.findIdsPendingOpeningSoonNotification(
+                now, cutoff, PageRequest.of(0, batchSize)
+        );
+        for (Long auctionId : auctionIds) {
+            try {
+                requiresNewTx.executeWithoutResult(status -> notifyOpeningSoonOne(auctionId, now, cutoff));
+            } catch (Exception ex) {
+                log.error("Failed to send opening-soon alert for auctionId={}", auctionId, ex);
+            }
+        }
+    }
+
+    public void notifyOpeningSoonOne(Long auctionId, Instant now, Instant cutoff) {
+        if (watchlistRepository == null) {
+            return;
+        }
+        Auction auction = auctionRepository.findById(auctionId).orElse(null);
+        if (auction == null
+                || auction.getStatus() != AuctionStatus.SCHEDULED
+                || auction.getOpeningSoonNotifiedAt() != null
+                || !auction.getStartTime().isAfter(now)
+                || auction.getStartTime().isAfter(cutoff)) {
+            return;
+        }
+
+        Product product = productRepository.findById(auction.getProductId()).orElse(null);
+        if (product != null && product.getStatus() == ProductStatus.HIDDEN) {
+            return;
+        }
+
+        List<Long> watcherIds = watchlistRepository.findDistinctUserIdsByAuctionId(auctionId);
+        Set<Long> candidateIds = new LinkedHashSet<>();
+        if (watcherIds != null) {
+            candidateIds.addAll(watcherIds);
+        }
+        candidateIds.remove(auction.getSellerId());
+        if (candidateIds.isEmpty()) {
+            return;
+        }
+
+        int claimed = auctionRepository.markOpeningSoonNotifiedIfNull(auctionId, now);
+        if (claimed != 1) {
+            return;
+        }
+
+        String productTitle = product != null ? product.getTitle() : null;
+        String title = NotificationTemplates.watchlistStartingSoonTitle(productTitle);
+        String content = NotificationTemplates.watchlistStartingSoonContent(auctionId, productTitle, auction.getStartTime());
+
+        List<User> activeWatchers = new ArrayList<>();
+        for (User recipient : userRepository.findAllById(candidateIds)) {
+            if (recipient.getStatus() == UserStatus.ACTIVE && recipient.getRole() != UserRole.ADMIN) {
+                activeWatchers.add(recipient);
+                notificationService.notify(
+                        recipient.getId(), NotificationType.WATCHLIST_STARTING_SOON,
+                        title, content, "AUCTION", auctionId
+                );
+            }
+        }
+        if (optionalEmailDispatcher != null && !activeWatchers.isEmpty()) {
+            optionalEmailDispatcher.dispatchWatchlistOpeningSoon(
+                    activeWatchers, auctionId, productTitle, auction.getStartPrice(), auction.getStartTime()
+            );
+        }
     }
 
     public void dispatchWinnerPaymentEmail(Long orderId) {
@@ -314,19 +431,17 @@ public class AuctionAlertService {
         if (claimed != 1) {
             return;
         }
+        if (optionalEmailDispatcher != null
+                && !optionalEmailDispatcher.isEnabled(leader.getId(), OptionalEmailType.LEADER_ENDING_SOON)) {
+            return;
+        }
 
         String productTitle = product != null ? product.getTitle() : "Sản phẩm đấu giá";
         String remainingLabel = LeaderEndingSoonPolicy.formatRemainingLabel(Duration.between(now, auction.getEndTime()));
-        String auctionUrl = buildAuctionUrl(auction.getId());
         EmailService.LeaderEndingSoonEmailPayload payload = new EmailService.LeaderEndingSoonEmailPayload(
-                leader.getEmail(),
-                leader.getFullName(),
-                auction.getId(),
-                productTitle,
-                auction.getCurrentPrice(),
-                auction.getEndTime(),
-                remainingLabel,
-                auctionUrl
+                leader.getEmail(), leader.getFullName(), auction.getId(), productTitle,
+                auction.getCurrentPrice(), auction.getEndTime(), remainingLabel,
+                normalizeFrontendUrl() + "/auctions/" + auction.getId()
         );
 
         afterCommitExecutor.runAfterCommit(() -> dispatchLeaderEndingSoonEmailSafely(payload));
@@ -343,10 +458,6 @@ public class AuctionAlertService {
 
     private String buildOrderPaymentUrl(Long orderId) {
         return normalizeFrontendUrl() + "/orders/" + orderId;
-    }
-
-    private String buildAuctionUrl(Long auctionId) {
-        return normalizeFrontendUrl() + "/auctions/" + auctionId;
     }
 
     private String normalizeFrontendUrl() {

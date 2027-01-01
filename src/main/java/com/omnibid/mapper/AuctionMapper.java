@@ -12,17 +12,23 @@ import com.omnibid.entity.Category;
 import com.omnibid.entity.Order;
 import com.omnibid.entity.Product;
 import com.omnibid.entity.ProductImage;
+import com.omnibid.entity.Shop;
 import com.omnibid.entity.User;
 import com.omnibid.enums.AuctionStatus;
+import com.omnibid.enums.SellerTier;
 import com.omnibid.repository.CategoryRepository;
 import com.omnibid.repository.OrderRepository;
 import com.omnibid.repository.ProductImageRepository;
 import com.omnibid.repository.ProductRepository;
+import com.omnibid.repository.ShopRepository;
 import com.omnibid.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
+import com.omnibid.repository.WatchlistRepository;
+import com.omnibid.service.ReputationCalculator;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -33,14 +39,48 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 @Component
-@RequiredArgsConstructor
 public class AuctionMapper {
+
+    private static final BigDecimal ZERO_AVG = new BigDecimal("0.00");
+    private static final BigDecimal ZERO_WEIGHTED = new BigDecimal("0.000");
 
     private final ProductRepository productRepository;
     private final ProductImageRepository productImageRepository;
     private final CategoryRepository categoryRepository;
     private final UserRepository userRepository;
     private final OrderRepository orderRepository;
+    private final ShopRepository shopRepository;
+    private final WatchlistRepository watchlistRepository;
+
+    @Autowired
+    public AuctionMapper(
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            CategoryRepository categoryRepository,
+            UserRepository userRepository,
+            OrderRepository orderRepository,
+            ShopRepository shopRepository,
+            WatchlistRepository watchlistRepository
+    ) {
+        this.productRepository = productRepository;
+        this.productImageRepository = productImageRepository;
+        this.categoryRepository = categoryRepository;
+        this.userRepository = userRepository;
+        this.orderRepository = orderRepository;
+        this.shopRepository = shopRepository;
+        this.watchlistRepository = watchlistRepository;
+    }
+
+    public AuctionMapper(
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            CategoryRepository categoryRepository,
+            UserRepository userRepository,
+            OrderRepository orderRepository
+    ) {
+        this(productRepository, productImageRepository, categoryRepository, userRepository,
+                orderRepository, null, null);
+    }
 
     public AuctionDetailResponse toDetail(Auction auction, Long currentUserId) {
         if (auction == null) {
@@ -72,6 +112,14 @@ public class AuctionMapper {
         User seller = users.get(auction.getSellerId());
         User highestBidder = auction.getHighestBidderId() != null ? users.get(auction.getHighestBidderId()) : null;
         User winner = auction.getWinnerId() != null ? users.get(auction.getWinnerId()) : null;
+
+        Shop shop = (shopRepository != null && auction.getSellerId() != null)
+                ? shopRepository.findByOwnerId(auction.getSellerId()).orElse(null)
+                : null;
+        SellerReputation rep = resolveReputation(shop, seller);
+        boolean isWatching = currentUserId != null
+                && watchlistRepository != null
+                && watchlistRepository.existsByUserIdAndAuctionId(currentUserId, auction.getId());
 
         List<ProductImage> imageEntities = (product != null)
                 ? productImageRepository.findByProductIdOrderByIdAsc(product.getId())
@@ -124,22 +172,39 @@ public class AuctionMapper {
                 auction.getCancelReason(),
                 orderId,
                 auction.getExtensionCount(),
-                auction.getOriginalEndTime()
+                auction.getOriginalEndTime(),
+                rep.shopSlug(),
+                rep.shopName(),
+                rep.ratingAvg(),
+                rep.ratingCount(),
+                rep.weightedScore(),
+                rep.sellerTier(),
+                auction.getWatchCount(),
+                isWatching,
+                auction.getRelistedFromAuctionId()
         );
     }
 
     public PageResponse<AuctionSummaryResponse> toSummaryPage(Page<Auction> page) {
+        return toSummaryPage(page, null);
+    }
+
+    public PageResponse<AuctionSummaryResponse> toSummaryPage(Page<Auction> page, Long currentUserId) {
         List<Auction> auctions = page.getContent();
         if (auctions.isEmpty()) {
             return emptyPage(page);
         }
 
-        BatchContext ctx = loadBatchContext(auctions, false);
+        BatchContext ctx = loadBatchContext(auctions, false, true, currentUserId);
 
         List<AuctionSummaryResponse> content = auctions.stream().map(auction -> {
             Product product = ctx.products().get(auction.getProductId());
             Category category = (product != null) ? ctx.categories().get(product.getCategoryId()) : null;
             String primaryImageUrl = (product != null) ? ctx.primaryImageUrls().get(product.getId()) : null;
+            Shop shop = ctx.shopsByOwner().get(auction.getSellerId());
+            User seller = ctx.sellersById().get(auction.getSellerId());
+            SellerReputation rep = resolveReputation(shop, seller);
+            boolean isWatching = ctx.watchedAuctionIds().contains(auction.getId());
 
             return new AuctionSummaryResponse(
                     auction.getId(),
@@ -157,7 +222,15 @@ public class AuctionMapper {
                     auction.reserveStatus(),
                     auction.getStartTime(),
                     auction.getEndTime(),
-                    auction.getCreatedAt()
+                    auction.getCreatedAt(),
+                    rep.shopSlug(),
+                    rep.shopName(),
+                    rep.ratingAvg(),
+                    rep.ratingCount(),
+                    rep.weightedScore(),
+                    rep.sellerTier(),
+                    auction.getWatchCount(),
+                    isWatching
             );
         }).toList();
 
@@ -170,7 +243,7 @@ public class AuctionMapper {
             return emptyPage(page);
         }
 
-        BatchContext ctx = loadBatchContext(auctions, true);
+        BatchContext ctx = loadBatchContext(auctions, true, false, null);
 
         List<MyAuctionItemResponse> content = auctions.stream().map(auction -> {
             Product product = ctx.products().get(auction.getProductId());
@@ -198,14 +271,20 @@ public class AuctionMapper {
                     auction.getEndTime(),
                     auction.getCreatedAt(),
                     auction.getReservePrice(),
-                    orderId
+                    orderId,
+                    auction.getRelistedFromAuctionId()
             );
         }).toList();
 
         return buildPage(page, content);
     }
 
-    private BatchContext loadBatchContext(List<Auction> auctions, boolean loadOrders) {
+    private BatchContext loadBatchContext(
+            List<Auction> auctions,
+            boolean loadOrders,
+            boolean loadShopsAndWatch,
+            Long currentUserId
+    ) {
         Set<Long> productIds = auctions.stream()
                 .map(Auction::getProductId)
                 .filter(Objects::nonNull)
@@ -246,7 +325,51 @@ public class AuctionMapper {
             }
         }
 
-        return new BatchContext(productMap, categoryMap, primaryImageUrls, orderIdsByAuction);
+        Map<Long, Shop> shopsByOwner = Collections.emptyMap();
+        Map<Long, User> sellersById = Collections.emptyMap();
+        Set<Long> watchedAuctionIds = Collections.emptySet();
+        if (loadShopsAndWatch) {
+            Set<Long> sellerIds = auctions.stream()
+                    .map(Auction::getSellerId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            if (!sellerIds.isEmpty() && shopRepository != null) {
+                shopsByOwner = shopRepository.findByOwnerIdIn(sellerIds).stream()
+                        .collect(Collectors.toMap(Shop::getOwnerId, s -> s, (a, b) -> a));
+                sellersById = userRepository.findAllById(sellerIds).stream()
+                        .collect(Collectors.toMap(User::getId, u -> u, (a, b) -> a));
+            }
+            if (currentUserId != null && watchlistRepository != null) {
+                List<Long> auctionIds = auctions.stream().map(Auction::getId).toList();
+                Set<Long> found = watchlistRepository.findWatchedAuctionIds(currentUserId, auctionIds);
+                watchedAuctionIds = found != null ? found : Collections.emptySet();
+            }
+        }
+
+        return new BatchContext(productMap, categoryMap, primaryImageUrls, orderIdsByAuction,
+                shopsByOwner, sellersById, watchedAuctionIds);
+    }
+
+    private SellerReputation resolveReputation(Shop shop, User seller) {
+        if (shop == null) {
+            return new SellerReputation(null, seller != null ? seller.getFullName() : null,
+                    ZERO_AVG, 0, ZERO_WEIGHTED, SellerTier.NEW);
+        }
+        int warnings = seller != null ? seller.getWarningCount() : 0;
+        SellerTier tier = ReputationCalculator.resolveSellerTier(
+                shop.getCompletedOrdersCount(),
+                shop.getRatingCount(),
+                shop.getWeightedScore(),
+                warnings
+        );
+        return new SellerReputation(
+                shop.getSlug(),
+                shop.getShopName(),
+                shop.getRatingAvg() != null ? shop.getRatingAvg() : ZERO_AVG,
+                shop.getRatingCount(),
+                shop.getWeightedScore() != null ? shop.getWeightedScore() : ZERO_WEIGHTED,
+                tier
+        );
     }
 
     private String resolvePrimaryImageUrl(List<ProductImage> images) {
@@ -280,10 +403,22 @@ public class AuctionMapper {
                 .build();
     }
 
+    private record SellerReputation(
+            String shopSlug,
+            String shopName,
+            BigDecimal ratingAvg,
+            int ratingCount,
+            BigDecimal weightedScore,
+            SellerTier sellerTier
+    ) {}
+
     private record BatchContext(
             Map<Long, Product> products,
             Map<Long, Category> categories,
             Map<Long, String> primaryImageUrls,
-            Map<Long, Long> orderIdsByAuction
+            Map<Long, Long> orderIdsByAuction,
+            Map<Long, Shop> shopsByOwner,
+            Map<Long, User> sellersById,
+            Set<Long> watchedAuctionIds
     ) {}
 }

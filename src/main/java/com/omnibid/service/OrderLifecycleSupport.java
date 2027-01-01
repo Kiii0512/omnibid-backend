@@ -27,6 +27,7 @@ public class OrderLifecycleSupport {
     private final PaymentRepository paymentRepository;
     private final NotificationService notificationService;
     private final UserStrikeService userStrikeService;
+    private final ShopService shopService;
 
     @Autowired
     public OrderLifecycleSupport(
@@ -34,13 +35,25 @@ public class OrderLifecycleSupport {
             ProductRepository productRepository,
             PaymentRepository paymentRepository,
             NotificationService notificationService,
-            UserStrikeService userStrikeService
+            UserStrikeService userStrikeService,
+            ShopService shopService
     ) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.paymentRepository = paymentRepository;
         this.notificationService = notificationService;
         this.userStrikeService = userStrikeService;
+        this.shopService = shopService;
+    }
+
+    public OrderLifecycleSupport(
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            PaymentRepository paymentRepository,
+            NotificationService notificationService,
+            UserStrikeService userStrikeService
+    ) {
+        this(orderRepository, productRepository, paymentRepository, notificationService, userStrikeService, null);
     }
 
     public OrderLifecycleSupport(
@@ -49,7 +62,7 @@ public class OrderLifecycleSupport {
             PaymentRepository paymentRepository,
             NotificationService notificationService
     ) {
-        this(orderRepository, productRepository, paymentRepository, notificationService, null);
+        this(orderRepository, productRepository, paymentRepository, notificationService, null, null);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -130,6 +143,10 @@ public class OrderLifecycleSupport {
         if (product != null) {
             product.markSold();
             productRepository.save(product);
+        }
+
+        if (shopService != null) {
+            shopService.incrementCompletedOrders(order.getSellerId());
         }
 
         notificationService.notify(

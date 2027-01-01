@@ -9,6 +9,7 @@ import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 @Entity
@@ -69,6 +70,18 @@ public class User {
 
     @Column(name = "ban_reason", length = 500)
     private String banReason;
+
+    @Column(name = "buyer_rating_avg", nullable = false, precision = 3, scale = 2)
+    @Builder.Default
+    private BigDecimal buyerRatingAvg = BigDecimal.ZERO.setScale(2);
+
+    @Column(name = "buyer_rating_count", nullable = false)
+    @Builder.Default
+    private int buyerRatingCount = 0;
+
+    @Column(name = "buyer_weighted_score", nullable = false, precision = 4, scale = 3)
+    @Builder.Default
+    private BigDecimal buyerWeightedScore = BigDecimal.ZERO.setScale(3);
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

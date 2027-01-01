@@ -148,4 +148,62 @@ public interface AuctionRepository extends JpaRepository<Auction, Long>, JpaSpec
         WHERE a.id = :id AND a.leaderEndingSoonEmailSentAt IS NULL
     """)
     int markLeaderEndingSoonEmailSentIfNull(@Param("id") Long id, @Param("sentAt") Instant sentAt);
+
+    @Query("""
+        SELECT a.sellerId, COUNT(a) FROM Auction a
+        JOIN Product p ON a.productId = p.id
+        WHERE a.sellerId IN :sellerIds
+          AND a.status = com.omnibid.enums.AuctionStatus.ACTIVE
+          AND p.status <> com.omnibid.enums.ProductStatus.HIDDEN
+        GROUP BY a.sellerId
+    """)
+    List<Object[]> countActiveAuctionsBySellerIds(@Param("sellerIds") Collection<Long> sellerIds);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE Auction a SET a.watchCount = a.watchCount + 1 WHERE a.id = :id")
+    int incrementWatchCount(@Param("id") Long id);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE Auction a SET a.watchCount = CASE WHEN a.watchCount > 0 THEN a.watchCount - 1 ELSE 0 END WHERE a.id = :id")
+    int decrementWatchCount(@Param("id") Long id);
+
+    @Query("""
+        SELECT a.id FROM Auction a
+        JOIN Product p ON a.productId = p.id
+        WHERE a.status = com.omnibid.enums.AuctionStatus.SCHEDULED
+          AND p.status <> com.omnibid.enums.ProductStatus.HIDDEN
+          AND a.openingSoonNotifiedAt IS NULL
+          AND a.startTime > :now
+          AND a.startTime <= :cutoff
+        ORDER BY a.startTime ASC, a.id ASC
+    """)
+    List<Long> findIdsPendingOpeningSoonNotification(@Param("now") Instant now,
+                                                     @Param("cutoff") Instant cutoff,
+                                                     Pageable pageable);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+        UPDATE Auction a
+        SET a.openingSoonNotifiedAt = :notifiedAt
+        WHERE a.id = :id AND a.openingSoonNotifiedAt IS NULL
+    """)
+    int markOpeningSoonNotifiedIfNull(@Param("id") Long id, @Param("notifiedAt") Instant notifiedAt);
+
+    @Query("""
+        SELECT a.id FROM Auction a
+        JOIN Product p ON a.productId = p.id
+        WHERE a.status = com.omnibid.enums.AuctionStatus.ACTIVE
+          AND p.status <> com.omnibid.enums.ProductStatus.HIDDEN
+          AND a.savedSearchNotifiedAt IS NULL
+        ORDER BY a.startTime ASC, a.id ASC
+    """)
+    List<Long> findIdsPendingSavedSearchNotification(Pageable pageable);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+        UPDATE Auction a
+        SET a.savedSearchNotifiedAt = :notifiedAt
+        WHERE a.id = :id AND a.savedSearchNotifiedAt IS NULL
+    """)
+    int markSavedSearchNotifiedIfNull(@Param("id") Long id, @Param("notifiedAt") Instant notifiedAt);
 }

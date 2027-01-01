@@ -29,6 +29,19 @@ public interface AuctionService {
             Pageable pageable
     );
 
+    default PageResponse<AuctionSummaryResponse> searchAuctions(
+            String keyword,
+            Long categoryId,
+            BigDecimal minPrice,
+            BigDecimal maxPrice,
+            AuctionStatus status,
+            Instant endBefore,
+            Pageable pageable,
+            Long currentUserId
+    ) {
+        return searchAuctions(keyword, categoryId, minPrice, maxPrice, status, endBefore, pageable);
+    }
+
     AuctionDetailResponse updateAuction(Long sellerId, Long auctionId, AuctionUpdateRequest request);
 
     PageResponse<MyAuctionItemResponse> getMyAuctions(

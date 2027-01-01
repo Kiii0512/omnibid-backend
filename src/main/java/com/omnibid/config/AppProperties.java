@@ -24,6 +24,8 @@ public class AppProperties {
     private Mail mail = new Mail();
     private Otp otp = new Otp();
     private Moderation moderation = new Moderation();
+    private Reputation reputation = new Reputation();
+    private SavedSearch savedSearch = new SavedSearch();
     private String frontendUrl = "http://localhost:3000";
 
     @Getter
@@ -49,6 +51,9 @@ public class AppProperties {
         private Duration endingSoonMinutes = Duration.ofMinutes(30);
 
         @DurationUnit(ChronoUnit.MINUTES)
+        private Duration openingSoonMinutes = Duration.ofMinutes(15);
+
+        @DurationUnit(ChronoUnit.MINUTES)
         private Duration leaderEmailShortLeadMinutes = Duration.ofMinutes(3);
 
         @DurationUnit(ChronoUnit.MINUTES)
@@ -62,6 +67,8 @@ public class AppProperties {
         private int antiSnipeExtendSeconds = 120;
 
         private int antiSnipeMaxExtensions = 10;
+
+        private int priceHistoryMaxPoints = 200;
     }
 
     @Getter
@@ -152,5 +159,19 @@ public class AppProperties {
     @Setter
     public static class Moderation {
         private int maxWarningsBeforeBan = 3;
+    }
+
+    @Getter
+    @Setter
+    public static class Reputation {
+        private int bayesianMinVotes = 5;
+        private double bayesianPrior = 4.0;
+        private int reviewEditWindowDays = 7;
+    }
+
+    @Getter
+    @Setter
+    public static class SavedSearch {
+        private int maxPerUser = 10;
     }
 }

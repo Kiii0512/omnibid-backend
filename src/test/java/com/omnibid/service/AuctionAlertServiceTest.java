@@ -309,6 +309,7 @@ class AuctionAlertServiceTest {
                 orderRepository,
                 productRepository,
                 userRepository,
+                null,
                 notificationService,
                 emailService,
                 spyAfterCommit,

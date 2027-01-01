@@ -3,6 +3,7 @@ package com.omnibid.repository.specification;
 import com.omnibid.entity.Auction;
 import com.omnibid.entity.Category;
 import com.omnibid.entity.Product;
+import com.omnibid.entity.Shop;
 import com.omnibid.enums.AuctionStatus;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -239,6 +241,37 @@ class AuctionSpecificationTest {
         verify(cb).equal(productCategoryIdPath, 10L);
         verify(productCategoryIdPath).in(childCategorySubquery);
         verify(cb).or(directMatch, childMatch);
+    }
+
+    @Test
+    @DisplayName("publicFilter: sort sellerRating,desc dùng correlated subquery Shop.weightedScore DESC rồi endTime ASC")
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void publicFilter_SellerRatingDesc_OrdersByShopWeightedScoreSubquery() {
+        CriteriaMocks m = setupCriteria(Auction.class);
+        Subquery<BigDecimal> shopSubquery = mock(Subquery.class);
+        Root<Shop> shopRoot = mock(Root.class);
+        Path<BigDecimal> weightedScorePath = mock(Path.class);
+        Path<Object> ownerIdPath = mock(Path.class);
+        Expression<BigDecimal> coalescedScore = mock(Expression.class);
+        Order scoreDesc = mock(Order.class);
+        Order endTimeAsc = mock(Order.class);
+
+        when(m.query.subquery(BigDecimal.class)).thenReturn(shopSubquery);
+        when(shopSubquery.from(Shop.class)).thenReturn(shopRoot);
+        when(shopRoot.<BigDecimal>get("weightedScore")).thenReturn(weightedScorePath);
+        when(shopRoot.get("ownerId")).thenReturn(ownerIdPath);
+        when(m.cb.coalesce(shopSubquery, BigDecimal.ZERO)).thenReturn(coalescedScore);
+        when(m.cb.desc(coalescedScore)).thenReturn(scoreDesc);
+        when(m.cb.asc(m.endTimePath)).thenReturn(endTimeAsc);
+
+        Specification<Auction> spec = AuctionSpecification.publicFilter(
+                null, null, null, null, null, null, null, Sort.by(Sort.Direction.DESC, "sellerRating")
+        );
+        spec.toPredicate(m.root, m.query, m.cb);
+
+        verify(shopSubquery).select(weightedScorePath);
+        verify(m.cb).coalesce(shopSubquery, BigDecimal.ZERO);
+        verify(m.query).orderBy(List.of(scoreDesc, endTimeAsc));
     }
 
     private record CriteriaMocks(

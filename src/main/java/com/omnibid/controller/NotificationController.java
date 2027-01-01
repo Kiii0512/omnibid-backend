@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import com.omnibid.common.ApiResponse;
 import com.omnibid.common.PageResponse;
 import com.omnibid.dto.notification.NotificationResponse;
+import com.omnibid.dto.notification.ReadAllNotificationsResponse;
 import com.omnibid.enums.NotificationType;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.security.CustomUserDetails;
@@ -46,5 +47,14 @@ public class NotificationController {
     ) {
         CurrentUser currentUser = CurrentUser.of(userDetails);
         return ApiResponse.ok(notificationService.markAsRead(currentUser.id(), id));
+    }
+
+    @PostMapping("/read-all")
+    @Operation(summary = "Đánh dấu toàn bộ thông báo chưa đọc của người dùng hiện tại là đã đọc")
+    public ApiResponse<ReadAllNotificationsResponse> markAllAsRead(
+            @AuthenticationPrincipal CustomUserDetails userDetails
+    ) {
+        CurrentUser currentUser = CurrentUser.of(userDetails);
+        return ApiResponse.ok(notificationService.markAllAsRead(currentUser.id()));
     }
 }

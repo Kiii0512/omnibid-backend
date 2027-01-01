@@ -5,6 +5,7 @@ import com.omnibid.common.ErrorCode;
 import com.omnibid.common.PageResponse;
 import com.omnibid.common.SortWhitelist;
 import com.omnibid.dto.notification.NotificationResponse;
+import com.omnibid.dto.notification.ReadAllNotificationsResponse;
 import com.omnibid.entity.Notification;
 import com.omnibid.enums.NotificationType;
 import com.omnibid.event.NotificationRequested;
@@ -66,6 +67,13 @@ public class NotificationServiceImpl implements NotificationService {
         notification.setIsRead(true);
         Notification saved = notificationRepository.save(notification);
         return NotificationResponse.from(saved);
+    }
+
+    @Override
+    @Transactional
+    public ReadAllNotificationsResponse markAllAsRead(Long userId) {
+        int updated = notificationRepository.markAllAsReadByUserId(userId);
+        return new ReadAllNotificationsResponse(updated);
     }
 
     private Pageable normalizePageable(Pageable pageable) {

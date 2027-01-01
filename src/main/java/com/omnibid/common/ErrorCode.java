@@ -17,6 +17,7 @@ public enum ErrorCode {
     CATEGORY_MAX_DEPTH_EXCEEDED(HttpStatus.BAD_REQUEST, "Chỉ hỗ trợ danh mục tối đa 2 cấp (danh mục cha và danh mục con)"),
     CATEGORY_INVALID_PARENT(HttpStatus.BAD_REQUEST, "Danh mục cha không hợp lệ"),
     CATEGORY_NOT_LEAF(HttpStatus.BAD_REQUEST, "Vui lòng chọn danh mục con cụ thể hoặc danh mục Khác"),
+    SELF_WATCH_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "Không thể tự theo dõi phiên đấu giá của chính mình"),
 
     // 401 Unauthorized
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "Chưa xác thực hoặc phiên đăng nhập không hợp lệ"),
@@ -42,6 +43,15 @@ public enum ErrorCode {
     CANNOT_BAN_ADMIN(HttpStatus.CONFLICT, "Không thể khóa tài khoản quản trị viên"),
     CANNOT_STRIKE_ADMIN(HttpStatus.CONFLICT, "Không thể ghi nhận cảnh báo cho tài khoản quản trị viên"),
     STRIKE_ALREADY_REVOKED(HttpStatus.CONFLICT, "Cảnh báo này đã được thu hồi trước đó"),
+    SHOP_SLUG_ALREADY_EXISTS(HttpStatus.CONFLICT, "Đường dẫn (slug) cửa hàng đã được sử dụng"),
+    REVIEW_ORDER_NOT_COMPLETED(HttpStatus.CONFLICT, "Chỉ có thể đánh giá sau khi đơn hàng đã hoàn tất"),
+    REVIEW_ALREADY_EXISTS(HttpStatus.CONFLICT, "Bạn đã đánh giá đơn hàng này rồi"),
+    REVIEW_EDIT_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "Đánh giá chỉ được phép chỉnh sửa tối đa 1 lần"),
+    REVIEW_EDIT_WINDOW_EXPIRED(HttpStatus.CONFLICT, "Đã quá thời hạn chỉnh sửa đánh giá"),
+    REVIEW_HIDDEN_NOT_EDITABLE(HttpStatus.CONFLICT, "Không thể chỉnh sửa đánh giá đã bị ẩn"),
+    AUCTION_NOT_WATCHABLE(HttpStatus.CONFLICT, "Chỉ có thể theo dõi phiên đấu giá đang diễn ra hoặc sắp diễn ra"),
+    AUCTION_NOT_RELISTABLE(HttpStatus.CONFLICT, "Không thể đăng lại phiên đấu giá này ở trạng thái hiện tại"),
+    SAVED_SEARCH_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "Bạn đã đạt giới hạn tối đa số bộ lọc tìm kiếm đã lưu"),
     CATEGORY_IN_USE(HttpStatus.CONFLICT, "Danh mục đang có sản phẩm, không thể xóa"),
     CATEGORY_HAS_CHILDREN(HttpStatus.CONFLICT, "Không thể xóa danh mục đang có danh mục con"),
     SYSTEM_CATEGORY_CANNOT_BE_DELETED(HttpStatus.CONFLICT, "Không thể xóa danh mục hệ thống Khác"),

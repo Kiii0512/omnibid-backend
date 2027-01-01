@@ -53,6 +53,7 @@ public class AuctionController {
 
     @GetMapping
     public ApiResponse<PageResponse<AuctionSummaryResponse>> getAuctions(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) BigDecimal minPrice,
@@ -61,8 +62,9 @@ public class AuctionController {
             @RequestParam(required = false) Instant endBefore,
             @PageableDefault(size = 10, sort = "endTime", direction = Sort.Direction.ASC) Pageable pageable
     ) {
+        Long viewerId = userDetails != null ? userDetails.getId() : null;
         return ApiResponse.ok(auctionService.searchAuctions(
-                keyword, categoryId, minPrice, maxPrice, status, endBefore, pageable
+                keyword, categoryId, minPrice, maxPrice, status, endBefore, pageable, viewerId
         ));
     }
 

@@ -26,8 +26,9 @@ import com.omnibid.repository.ReportRepository;
 import com.omnibid.repository.UserRepository;
 import com.omnibid.service.ImageStorageService;
 import com.omnibid.service.ProductService;
-import lombok.RequiredArgsConstructor;
+import com.omnibid.service.ShopService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -46,7 +47,6 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ProductServiceImpl implements ProductService {
 
     private static final int MIN_PRODUCT_IMAGES = 1;
@@ -64,9 +64,54 @@ public class ProductServiceImpl implements ProductService {
     private final ImageStorageService imageStorageService;
     private final AfterCommitExecutor afterCommitExecutor;
     private final TransactionTemplate transactionTemplate;
+    private final ShopService shopService;
 
     @Value("${cloudinary.folder:omnibid}")
     private String cloudinaryFolder = "omnibid";
+
+    @Autowired
+    public ProductServiceImpl(
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            CategoryRepository categoryRepository,
+            AuctionRepository auctionRepository,
+            ReportRepository reportRepository,
+            UserRepository userRepository,
+            ImageValidator imageValidator,
+            ImageStorageService imageStorageService,
+            AfterCommitExecutor afterCommitExecutor,
+            TransactionTemplate transactionTemplate,
+            ShopService shopService
+    ) {
+        this.productRepository = productRepository;
+        this.productImageRepository = productImageRepository;
+        this.categoryRepository = categoryRepository;
+        this.auctionRepository = auctionRepository;
+        this.reportRepository = reportRepository;
+        this.userRepository = userRepository;
+        this.imageValidator = imageValidator;
+        this.imageStorageService = imageStorageService;
+        this.afterCommitExecutor = afterCommitExecutor;
+        this.transactionTemplate = transactionTemplate;
+        this.shopService = shopService;
+    }
+
+    public ProductServiceImpl(
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            CategoryRepository categoryRepository,
+            AuctionRepository auctionRepository,
+            ReportRepository reportRepository,
+            UserRepository userRepository,
+            ImageValidator imageValidator,
+            ImageStorageService imageStorageService,
+            AfterCommitExecutor afterCommitExecutor,
+            TransactionTemplate transactionTemplate
+    ) {
+        this(productRepository, productImageRepository, categoryRepository, auctionRepository,
+                reportRepository, userRepository, imageValidator, imageStorageService,
+                afterCommitExecutor, transactionTemplate, null);
+    }
 
     @Override
     public ProductResponse createProduct(Long sellerId, ProductCreateRequest request, List<MultipartFile> files) {
@@ -107,6 +152,10 @@ public class ProductServiceImpl implements ProductService {
                         .status(ProductStatus.AVAILABLE)
                         .build();
                 Product savedProduct = productRepository.save(product);
+
+                if (shopService != null) {
+                    shopService.ensureShopExistsForUser(sellerId);
+                }
 
                 List<ProductImage> savedImages = new ArrayList<>(uploaded.size());
                 for (int i = 0; i < uploaded.size(); i++) {

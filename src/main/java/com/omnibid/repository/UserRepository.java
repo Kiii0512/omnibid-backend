@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -81,6 +82,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
     int updateAvatarFields(@Param("id") Long id,
                            @Param("avatarUrl") String avatarUrl,
                            @Param("avatarPublicId") String avatarPublicId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE User u SET u.buyerRatingAvg = :avg, u.buyerRatingCount = :count, u.buyerWeightedScore = :weighted WHERE u.id = :id")
+    int updateBuyerRatingStats(@Param("id") Long id,
+                               @Param("avg") BigDecimal avg,
+                               @Param("count") int count,
+                               @Param("weighted") BigDecimal weighted);
 
     @Query("""
         SELECT u FROM User u

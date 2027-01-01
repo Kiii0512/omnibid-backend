@@ -206,6 +206,45 @@ public final class NotificationTemplates {
         return "Tài khoản của bạn đã bị khóa. Lý do: " + reason + ".";
     }
 
+    // 9. WATCHLIST_STARTING_SOON
+    public static String watchlistStartingSoonTitle(String productTitle) {
+        if (productTitle == null || productTitle.isBlank()) {
+            return "Phiên đấu giá bạn theo dõi sắp bắt đầu";
+        }
+        return "Sắp mở phiên: " + productTitle;
+    }
+
+    public static String watchlistStartingSoonContent(Long auctionId, String productTitle, Instant startTime) {
+        String label = (productTitle != null && !productTitle.isBlank())
+                ? "\"" + productTitle + "\" (#" + auctionId + ")"
+                : "phiên #" + auctionId;
+        String timePart = startTime != null ? " lúc " + formatDateTime(startTime) : "";
+        return "Phiên đấu giá " + label + " bạn đang theo dõi sẽ bắt đầu" + timePart + ". Hãy chuẩn bị sẵn sàng!";
+    }
+
+    // 10. NEW_REVIEW
+    public static String newReviewTitle(int rating) {
+        return "Bạn vừa nhận đánh giá " + rating + " sao";
+    }
+
+    public static String newReviewContent(Long orderId, int rating, String reviewerName) {
+        String who = (reviewerName != null && !reviewerName.isBlank()) ? reviewerName : "Đối tác giao dịch";
+        return who + " vừa gửi đánh giá " + rating + "/5 sao cho đơn hàng #" + orderId + ".";
+    }
+
+    // 11. SAVED_SEARCH_MATCH
+    public static String savedSearchMatchTitle(String searchName) {
+        if (searchName == null || searchName.isBlank()) {
+            return "Có phiên đấu giá mới khớp tìm kiếm đã lưu";
+        }
+        return "Khớp tìm kiếm \"" + searchName + "\"";
+    }
+
+    public static String savedSearchMatchContent(String productTitle) {
+        String title = (productTitle != null && !productTitle.isBlank()) ? "\"" + productTitle + "\"" : "Một phiên đấu giá mới";
+        return title + " vừa được đăng khớp với tiêu chí tìm kiếm đã lưu của bạn.";
+    }
+
     public static TemplateResult forType(NotificationType type) {
         if (type == null) {
             return new TemplateResult("Thông báo hệ thống", "Bạn có thông báo mới.");
@@ -219,6 +258,9 @@ public final class NotificationTemplates {
             case AUCTION_ENDING_SOON -> new TemplateResult(auctionEndingSoonTitle("Sản phẩm mẫu"), auctionEndingSoonContent(1L, "Sản phẩm mẫu", Instant.now()));
             case ACCOUNT_WARNING -> new TemplateResult(accountWarningTitle(1, 3), accountWarningContent(1, 3, "Đơn hàng #1 quá hạn thanh toán"));
             case ACCOUNT_BANNED -> new TemplateResult(accountBannedTitle(), accountBannedContent("Đạt 3/3 cảnh báo"));
+            case WATCHLIST_STARTING_SOON -> new TemplateResult(watchlistStartingSoonTitle("Sản phẩm mẫu"), watchlistStartingSoonContent(1L, "Sản phẩm mẫu", Instant.now()));
+            case NEW_REVIEW -> new TemplateResult(newReviewTitle(5), newReviewContent(1L, 5, "Nguyễn Văn A"));
+            case SAVED_SEARCH_MATCH -> new TemplateResult(savedSearchMatchTitle("Đồng hồ cổ"), savedSearchMatchContent("Seiko 6139"));
         };
     }
 }

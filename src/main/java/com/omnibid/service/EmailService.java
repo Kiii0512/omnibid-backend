@@ -38,6 +38,37 @@ public interface EmailService {
             String auctionUrl
     ) {}
 
+    record WatchlistOpeningSoonEmailPayload(
+            String toEmail,
+            String recipientName,
+            Long auctionId,
+            String productTitle,
+            BigDecimal startPrice,
+            Instant startTime,
+            String auctionUrl
+    ) {}
+
+    record NewReviewEmailPayload(
+            String toEmail,
+            String recipientName,
+            Long orderId,
+            String reviewerName,
+            int rating,
+            String comment,
+            String orderUrl
+    ) {}
+
+    record SavedSearchMatchEmailPayload(
+            String toEmail,
+            String recipientName,
+            String searchLabel,
+            Long auctionId,
+            String productTitle,
+            BigDecimal currentPrice,
+            Instant endTime,
+            String auctionUrl
+    ) {}
+
     void sendOtpEmail(String toEmail, String recipientName, AuthActionTokenType tokenType, String code, long ttlMinutes);
 
     boolean sendWinnerPaymentEmail(WinnerPaymentEmailPayload payload);
@@ -47,4 +78,10 @@ public interface EmailService {
     boolean sendAccountBannedEmail(AccountModerationEmailPayload payload);
 
     boolean sendLeaderEndingSoonEmail(LeaderEndingSoonEmailPayload payload);
+
+    boolean sendWatchlistOpeningSoonEmail(WatchlistOpeningSoonEmailPayload payload);
+
+    boolean sendNewReviewEmail(NewReviewEmailPayload payload);
+
+    boolean sendSavedSearchMatchEmail(SavedSearchMatchEmailPayload payload);
 }

@@ -30,8 +30,9 @@ import com.omnibid.security.OrderAccessPolicy;
 import com.omnibid.service.NotificationService;
 import com.omnibid.service.OrderLifecycleSupport;
 import com.omnibid.service.OrderService;
-import lombok.RequiredArgsConstructor;
+import com.omnibid.service.ShopService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -50,7 +51,6 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class OrderServiceImpl implements OrderService {
 
     private static final Set<String> ALLOWED_ORDER_SORTS = Set.of(
@@ -66,6 +66,48 @@ public class OrderServiceImpl implements OrderService {
     private final AppProperties appProperties;
     private final Clock clock;
     private final NotificationService notificationService;
+    private final ShopService shopService;
+
+    @Autowired
+    public OrderServiceImpl(
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            UserRepository userRepository,
+            OrderAccessPolicy orderAccessPolicy,
+            OrderLifecycleSupport orderLifecycleSupport,
+            AppProperties appProperties,
+            Clock clock,
+            NotificationService notificationService,
+            ShopService shopService
+    ) {
+        this.orderRepository = orderRepository;
+        this.productRepository = productRepository;
+        this.productImageRepository = productImageRepository;
+        this.userRepository = userRepository;
+        this.orderAccessPolicy = orderAccessPolicy;
+        this.orderLifecycleSupport = orderLifecycleSupport;
+        this.appProperties = appProperties;
+        this.clock = clock;
+        this.notificationService = notificationService;
+        this.shopService = shopService;
+    }
+
+    public OrderServiceImpl(
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            UserRepository userRepository,
+            OrderAccessPolicy orderAccessPolicy,
+            OrderLifecycleSupport orderLifecycleSupport,
+            AppProperties appProperties,
+            Clock clock,
+            NotificationService notificationService
+    ) {
+        this(orderRepository, productRepository, productImageRepository, userRepository,
+                orderAccessPolicy, orderLifecycleSupport, appProperties, clock,
+                notificationService, null);
+    }
 
     @Override
     @Transactional
@@ -242,6 +284,10 @@ public class OrderServiceImpl implements OrderService {
         if (product != null) {
             product.markSold();
             productRepository.save(product);
+        }
+
+        if (shopService != null) {
+            shopService.incrementCompletedOrders(order.getSellerId());
         }
 
         notificationService.notify(

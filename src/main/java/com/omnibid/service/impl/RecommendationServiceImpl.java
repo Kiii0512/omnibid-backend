@@ -9,17 +9,23 @@ import com.omnibid.entity.Bid;
 import com.omnibid.entity.Category;
 import com.omnibid.entity.Product;
 import com.omnibid.entity.ProductImage;
+import com.omnibid.entity.Shop;
+import com.omnibid.entity.User;
 import com.omnibid.entity.UserAuctionView;
+import com.omnibid.entity.Watchlist;
 import com.omnibid.repository.AuctionRepository;
 import com.omnibid.repository.BidRepository;
 import com.omnibid.repository.CategoryRepository;
 import com.omnibid.repository.ProductImageRepository;
 import com.omnibid.repository.ProductRepository;
+import com.omnibid.repository.ShopRepository;
 import com.omnibid.repository.UserAuctionViewRepository;
+import com.omnibid.repository.UserRepository;
+import com.omnibid.repository.WatchlistRepository;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.service.RecommendationService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -44,7 +50,6 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class RecommendationServiceImpl implements RecommendationService {
 
     private static final int CANDIDATE_POOL_SIZE = 200;
@@ -59,7 +64,48 @@ public class RecommendationServiceImpl implements RecommendationService {
     private final CategoryRepository categoryRepository;
     private final UserAuctionViewRepository userAuctionViewRepository;
     private final BidRepository bidRepository;
+    private final WatchlistRepository watchlistRepository;
+    private final ShopRepository shopRepository;
+    private final UserRepository userRepository;
     private final Clock clock;
+
+    @Autowired
+    public RecommendationServiceImpl(
+            AuctionRepository auctionRepository,
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            CategoryRepository categoryRepository,
+            UserAuctionViewRepository userAuctionViewRepository,
+            BidRepository bidRepository,
+            WatchlistRepository watchlistRepository,
+            ShopRepository shopRepository,
+            UserRepository userRepository,
+            Clock clock
+    ) {
+        this.auctionRepository = auctionRepository;
+        this.productRepository = productRepository;
+        this.productImageRepository = productImageRepository;
+        this.categoryRepository = categoryRepository;
+        this.userAuctionViewRepository = userAuctionViewRepository;
+        this.bidRepository = bidRepository;
+        this.watchlistRepository = watchlistRepository;
+        this.shopRepository = shopRepository;
+        this.userRepository = userRepository;
+        this.clock = clock;
+    }
+
+    public RecommendationServiceImpl(
+            AuctionRepository auctionRepository,
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            CategoryRepository categoryRepository,
+            UserAuctionViewRepository userAuctionViewRepository,
+            BidRepository bidRepository,
+            Clock clock
+    ) {
+        this(auctionRepository, productRepository, productImageRepository, categoryRepository,
+                userAuctionViewRepository, bidRepository, null, null, null, clock);
+    }
 
     @Override
     @Transactional(noRollbackFor = DataIntegrityViolationException.class)
@@ -129,8 +175,12 @@ public class RecommendationServiceImpl implements RecommendationService {
                 ? bidRepository.findByBidderIdOrderByCreatedAtDesc(
                         currentUserId, PageRequest.of(0, HISTORY_LIMIT)).getContent()
                 : List.of();
+        List<Watchlist> watchlists = (currentUserId != null && watchlistRepository != null)
+                ? watchlistRepository.findByUserIdOrderByCreatedAtDesc(
+                        currentUserId, PageRequest.of(0, HISTORY_LIMIT))
+                : List.of();
 
-        if (currentUserId == null || (views.isEmpty() && bids.isEmpty())) {
+        if (currentUserId == null || (views.isEmpty() && bids.isEmpty() && watchlists.isEmpty())) {
             List<Auction> shuffled = new ArrayList<>(pool);
             Collections.shuffle(shuffled, new Random(effectiveSeed));
             List<Auction> selected = shuffled.subList(0, Math.min(safeLimit, shuffled.size()));
@@ -144,17 +194,20 @@ public class RecommendationServiceImpl implements RecommendationService {
         Set<Long> historyAuctionIds = new HashSet<>();
         views.forEach(v -> historyAuctionIds.add(v.getAuctionId()));
         bids.forEach(b -> historyAuctionIds.add(b.getAuctionId()));
+        watchlists.forEach(w -> historyAuctionIds.add(w.getAuctionId()));
         List<Auction> historyAuctions = historyAuctionIds.isEmpty()
                 ? List.of()
                 : auctionRepository.findAllById(historyAuctionIds);
 
         EnrichmentData enrichment = loadEnrichment(pool, historyAuctions);
         RecommendationScorer.UserInterestProfile profile = RecommendationScorer.buildProfile(
-                views, bids, historyAuctions, enrichment.products(), enrichment.categories(), now
+                views, bids, watchlists, historyAuctions, enrichment.products(), enrichment.categories(), now
         );
 
         List<RecommendationScorer.ScoredCandidate> scored = pool.stream()
-                .map(c -> RecommendationScorer.scoreCandidate(c, profile, enrichment.products(), enrichment.categories(), now))
+                .map(c -> RecommendationScorer.scoreCandidate(
+                        c, profile, enrichment.products(), enrichment.categories(),
+                        enrichment.shopsByOwner(), enrichment.sellersById(), now))
                 .toList();
 
         int exploreSlots = safeLimit >= 4 ? Math.max(1, Math.round(safeLimit * 0.2f)) : 0;
@@ -256,7 +309,24 @@ public class RecommendationServiceImpl implements RecommendationService {
                 : productImageRepository.findByProductIdInOrderByIdAsc(candidateProductIds).stream()
                         .collect(Collectors.groupingBy(ProductImage::getProductId));
 
-        return new EnrichmentData(products, categories, imagesByProduct);
+        Map<Long, Shop> shopsByOwner = Map.of();
+        Map<Long, User> sellersById = Map.of();
+        if (shopRepository != null && !candidates.isEmpty()) {
+            Set<Long> sellerIds = candidates.stream()
+                    .map(Auction::getSellerId)
+                    .filter(id -> id != null)
+                    .collect(Collectors.toSet());
+            if (!sellerIds.isEmpty()) {
+                shopsByOwner = shopRepository.findByOwnerIdIn(sellerIds).stream()
+                        .collect(Collectors.toMap(Shop::getOwnerId, Function.identity(), (a, b) -> a));
+                if (userRepository != null) {
+                    sellersById = userRepository.findAllById(sellerIds).stream()
+                            .collect(Collectors.toMap(User::getId, Function.identity(), (a, b) -> a));
+                }
+            }
+        }
+
+        return new EnrichmentData(products, categories, imagesByProduct, shopsByOwner, sellersById);
     }
 
     private RecommendedAuctionItemResponse toItem(
@@ -307,6 +377,8 @@ public class RecommendationServiceImpl implements RecommendationService {
     private record EnrichmentData(
             Map<Long, Product> products,
             Map<Long, Category> categories,
-            Map<Long, List<ProductImage>> imagesByProduct
+            Map<Long, List<ProductImage>> imagesByProduct,
+            Map<Long, Shop> shopsByOwner,
+            Map<Long, User> sellersById
     ) {}
 }

@@ -87,6 +87,19 @@ public class Auction {
     @Column(name = "original_end_time")
     private Instant originalEndTime;
 
+    @Column(name = "opening_soon_notified_at")
+    private Instant openingSoonNotifiedAt;
+
+    @Column(name = "watch_count", nullable = false)
+    @Builder.Default
+    private int watchCount = 0;
+
+    @Column(name = "relisted_from_auction_id")
+    private Long relistedFromAuctionId;
+
+    @Column(name = "saved_search_notified_at")
+    private Instant savedSearchNotifiedAt;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;

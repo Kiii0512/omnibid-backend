@@ -44,4 +44,28 @@ public class LoggingEmailService implements EmailService {
                 payload.remainingLabel(), payload.endTime(), payload.auctionUrl());
         return true;
     }
+
+    @Override
+    public boolean sendWatchlistOpeningSoonEmail(WatchlistOpeningSoonEmailPayload payload) {
+        log.info("[MAIL-LOG] to={} type=WATCHLIST_OPENING_SOON auctionId={} startPrice={} startTime={} url={}",
+                payload.toEmail(), payload.auctionId(), payload.startPrice(),
+                payload.startTime(), payload.auctionUrl());
+        return true;
+    }
+
+    @Override
+    public boolean sendNewReviewEmail(NewReviewEmailPayload payload) {
+        log.info("[MAIL-LOG] to={} type=NEW_REVIEW orderId={} rating={} reviewer={} url={}",
+                payload.toEmail(), payload.orderId(), payload.rating(),
+                payload.reviewerName(), payload.orderUrl());
+        return true;
+    }
+
+    @Override
+    public boolean sendSavedSearchMatchEmail(SavedSearchMatchEmailPayload payload) {
+        log.info("[MAIL-LOG] to={} type=SAVED_SEARCH_MATCH label={} auctionId={} price={} url={}",
+                payload.toEmail(), payload.searchLabel(), payload.auctionId(),
+                payload.currentPrice(), payload.auctionUrl());
+        return true;
+    }
 }

@@ -58,6 +58,27 @@ public class SmtpEmailService implements EmailService {
                 "LEADER_ENDING_SOON auction#" + payload.auctionId());
     }
 
+    @Override
+    public boolean sendWatchlistOpeningSoonEmail(WatchlistOpeningSoonEmailPayload payload) {
+        NotificationEmailTemplate.RenderedEmail rendered = NotificationEmailTemplate.renderWatchlistOpeningSoon(payload);
+        return sendHtmlEmail(payload.toEmail(), rendered.subject(), rendered.plainText(), rendered.html(),
+                "WATCHLIST_OPENING_SOON auction#" + payload.auctionId());
+    }
+
+    @Override
+    public boolean sendNewReviewEmail(NewReviewEmailPayload payload) {
+        NotificationEmailTemplate.RenderedEmail rendered = NotificationEmailTemplate.renderNewReview(payload);
+        return sendHtmlEmail(payload.toEmail(), rendered.subject(), rendered.plainText(), rendered.html(),
+                "NEW_REVIEW order#" + payload.orderId());
+    }
+
+    @Override
+    public boolean sendSavedSearchMatchEmail(SavedSearchMatchEmailPayload payload) {
+        NotificationEmailTemplate.RenderedEmail rendered = NotificationEmailTemplate.renderSavedSearchMatch(payload);
+        return sendHtmlEmail(payload.toEmail(), rendered.subject(), rendered.plainText(), rendered.html(),
+                "SAVED_SEARCH_MATCH auction#" + payload.auctionId());
+    }
+
     private boolean sendHtmlEmail(String toEmail, String subject, String plainText, String html, String logLabel) {
         try {
             MimeMessage message = mailSender.createMimeMessage();

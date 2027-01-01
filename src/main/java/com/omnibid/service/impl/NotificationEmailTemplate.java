@@ -195,6 +195,107 @@ final class NotificationEmailTemplate {
         return new RenderedEmail(subject, plainText, html);
     }
 
+    static RenderedEmail renderWatchlistOpeningSoon(EmailService.WatchlistOpeningSoonEmailPayload payload) {
+        String name = safeName(payload.recipientName());
+        String productTitle = StringUtils.hasText(payload.productTitle()) ? payload.productTitle().trim() : "Sản phẩm đấu giá";
+        String priceText = NotificationTemplates.formatCurrency(payload.startPrice());
+        String startText = formatDeadline(payload.startTime());
+        String url = StringUtils.hasText(payload.auctionUrl()) ? payload.auctionUrl().trim() : "";
+
+        String subject = "[OmniBid] Phiên đấu giá bạn theo dõi sắp bắt đầu";
+        String preheader = "Phiên \"" + productTitle + "\" mở lúc " + startText + " (GMT+7).";
+        String heading = "Phiên bạn theo dõi sắp mở đấu giá";
+
+        String plainText = "OmniBid — " + heading + "\n\nXin chào " + name + ",\n\n"
+                + "Phiên đấu giá bạn đang theo dõi sắp bắt đầu:\n"
+                + "- Sản phẩm: " + productTitle + "\n- Giá khởi điểm: " + priceText + "\n"
+                + "- Thời gian mở (GMT+7): " + startText + "\n"
+                + (url.isEmpty() ? "" : "- Tham gia tại: " + url + "\n")
+                + "\n---\nEmail tự động từ OmniBid. © 2026 OmniBid.\n";
+
+        String body = "<p style=\"margin:0 0 16px 0;font-size:15px;line-height:24px;color:#334155;\">"
+                + "Phiên đấu giá trong danh sách theo dõi của bạn sắp chính thức bắt đầu:</p>"
+                + "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;margin:0 0 20px 0;\">"
+                + "<tr><td style=\"padding:16px 20px;\">"
+                + infoRow("Sản phẩm", "<strong>" + escapeHtml(productTitle) + "</strong>")
+                + infoRow("Giá khởi điểm", "<strong style=\"color:#1D4ED8;\">" + escapeHtml(priceText) + "</strong>")
+                + infoRow("Giờ mở phiên (GMT+7)", "<strong>" + escapeHtml(startText) + "</strong>")
+                + "</td></tr></table>"
+                + ctaButton(url, "Xem phiên đấu giá");
+
+        return new RenderedEmail(subject, plainText, wrapHtml(escapeHtml(preheader), escapeHtml(heading), escapeHtml(name), body, "#1D4ED8"));
+    }
+
+    static RenderedEmail renderNewReview(EmailService.NewReviewEmailPayload payload) {
+        String name = safeName(payload.recipientName());
+        String reviewer = StringUtils.hasText(payload.reviewerName()) ? payload.reviewerName().trim() : "Đối tác giao dịch";
+        String comment = StringUtils.hasText(payload.comment()) ? payload.comment().trim() : "(Không có nhận xét kèm theo)";
+        String url = StringUtils.hasText(payload.orderUrl()) ? payload.orderUrl().trim() : "";
+
+        String subject = "[OmniBid] Bạn vừa nhận đánh giá " + payload.rating() + "/5 sao cho đơn #" + payload.orderId();
+        String preheader = reviewer + " vừa đánh giá " + payload.rating() + "/5 sao cho đơn #" + payload.orderId() + ".";
+        String heading = "Bạn vừa nhận được đánh giá mới";
+
+        String plainText = "OmniBid — " + heading + "\n\nXin chào " + name + ",\n\n"
+                + reviewer + " vừa gửi đánh giá cho đơn hàng #" + payload.orderId() + ":\n"
+                + "- Số sao: " + payload.rating() + "/5\n- Nhận xét: " + comment + "\n"
+                + (url.isEmpty() ? "" : "- Xem chi tiết: " + url + "\n")
+                + "\n---\nEmail tự động từ OmniBid. © 2026 OmniBid.\n";
+
+        String body = "<p style=\"margin:0 0 16px 0;font-size:15px;line-height:24px;color:#334155;\">"
+                + "<strong>" + escapeHtml(reviewer) + "</strong> vừa gửi đánh giá mới cho đơn hàng <strong>#" + payload.orderId() + "</strong>:</p>"
+                + "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;margin:0 0 20px 0;\">"
+                + "<tr><td style=\"padding:16px 20px;\">"
+                + infoRow("Đánh giá", "<strong style=\"color:#D97706;\">" + payload.rating() + "/5 sao</strong>")
+                + infoRow("Nhận xét", escapeHtml(comment))
+                + "</td></tr></table>"
+                + ctaButton(url, "Xem chi tiết đơn hàng");
+
+        return new RenderedEmail(subject, plainText, wrapHtml(escapeHtml(preheader), escapeHtml(heading), escapeHtml(name), body, "#1D4ED8"));
+    }
+
+    static RenderedEmail renderSavedSearchMatch(EmailService.SavedSearchMatchEmailPayload payload) {
+        String name = safeName(payload.recipientName());
+        String label = StringUtils.hasText(payload.searchLabel()) ? payload.searchLabel().trim() : "Bộ lọc đã lưu";
+        String productTitle = StringUtils.hasText(payload.productTitle()) ? payload.productTitle().trim() : "Sản phẩm đấu giá";
+        String priceText = NotificationTemplates.formatCurrency(payload.currentPrice());
+        String endText = formatDeadline(payload.endTime());
+        String url = StringUtils.hasText(payload.auctionUrl()) ? payload.auctionUrl().trim() : "";
+
+        String subject = "[OmniBid] Phiên mới khớp tìm kiếm \"" + label + "\"";
+        String preheader = productTitle + " (" + priceText + ") vừa mở khớp bộ lọc \"" + label + "\".";
+        String heading = "Có phiên đấu giá mới khớp tìm kiếm của bạn";
+
+        String plainText = "OmniBid — " + heading + "\n\nXin chào " + name + ",\n\n"
+                + "Phiên đấu giá mới vừa mở khớp với bộ lọc \"" + label + "\":\n"
+                + "- Sản phẩm: " + productTitle + "\n- Giá hiện tại: " + priceText + "\n"
+                + "- Kết thúc (GMT+7): " + endText + "\n"
+                + (url.isEmpty() ? "" : "- Xem phiên: " + url + "\n")
+                + "\n---\nEmail tự động từ OmniBid. © 2026 OmniBid.\n";
+
+        String body = "<p style=\"margin:0 0 16px 0;font-size:15px;line-height:24px;color:#334155;\">"
+                + "Phiên đấu giá mới khớp với tìm kiếm đã lưu <strong>\"" + escapeHtml(label) + "\"</strong>:</p>"
+                + "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;margin:0 0 20px 0;\">"
+                + "<tr><td style=\"padding:16px 20px;\">"
+                + infoRow("Sản phẩm", "<strong>" + escapeHtml(productTitle) + "</strong>")
+                + infoRow("Giá hiện tại", "<strong style=\"color:#1D4ED8;\">" + escapeHtml(priceText) + "</strong>")
+                + infoRow("Kết thúc (GMT+7)", "<strong>" + escapeHtml(endText) + "</strong>")
+                + "</td></tr></table>"
+                + ctaButton(url, "Xem phiên đấu giá");
+
+        return new RenderedEmail(subject, plainText, wrapHtml(escapeHtml(preheader), escapeHtml(heading), escapeHtml(name), body, "#1D4ED8"));
+    }
+
+    private static String ctaButton(String url, String label) {
+        if (!StringUtils.hasText(url)) {
+            return "";
+        }
+        return "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:0 0 12px 0;\">"
+                + "<tr><td align=\"center\">"
+                + "<a href=\"" + escapeHtml(url) + "\" style=\"display:inline-block;background-color:#1D4ED8;color:#FFFFFF;text-decoration:none;font-size:15px;font-weight:700;padding:12px 24px;border-radius:8px;\">"
+                + escapeHtml(label) + "</a></td></tr></table>";
+    }
+
     private static String infoRow(String label, String htmlValue) {
         return "<div style=\"font-size:14px;line-height:22px;color:#334155;margin:0 0 6px 0;\">"
                 + "<span style=\"color:#64748B;\">" + escapeHtml(label) + ":</span> " + htmlValue

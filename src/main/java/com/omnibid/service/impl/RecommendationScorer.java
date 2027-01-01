@@ -4,8 +4,14 @@ import com.omnibid.entity.Auction;
 import com.omnibid.entity.Bid;
 import com.omnibid.entity.Category;
 import com.omnibid.entity.Product;
+import com.omnibid.entity.Shop;
+import com.omnibid.entity.User;
 import com.omnibid.entity.UserAuctionView;
+import com.omnibid.entity.Watchlist;
+import com.omnibid.enums.SellerTier;
+import com.omnibid.service.ReputationCalculator;
 
+import java.math.BigDecimal;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,11 +30,15 @@ final class RecommendationScorer {
 
     private static final double DECAY_DAYS = 14.0;
     private static final double BID_WEIGHT = 2.5;
+    private static final double WATCHLIST_WEIGHT = 1.8;
     private static final double SAME_CATEGORY_WEIGHT = 5.0;
     private static final double SAME_PARENT_WEIGHT = 2.0;
     private static final double KEYWORD_MATCH_STEP = 0.8;
     private static final double KEYWORD_MATCH_CAP = 3.2;
     private static final double PRICE_BAND_BONUS = 1.2;
+    private static final double TOP_RATED_BONUS = 0.5;
+    private static final double TRUSTED_BONUS = 0.25;
+    private static final double REPUTATION_SCORE_BONUS_CAP = 0.1;
 
     private static final Set<String> STOPWORDS = Set.of(
             "va", "cua", "cho", "voi", "cac", "nhung", "mot", "hai", "ba", "bon", "nam",
@@ -58,6 +68,18 @@ final class RecommendationScorer {
     static UserInterestProfile buildProfile(
             List<UserAuctionView> views,
             List<Bid> bids,
+            List<Auction> historyAuctions,
+            Map<Long, Product> products,
+            Map<Long, Category> categories,
+            Instant now
+    ) {
+        return buildProfile(views, bids, List.of(), historyAuctions, products, categories, now);
+    }
+
+    static UserInterestProfile buildProfile(
+            List<UserAuctionView> views,
+            List<Bid> bids,
+            List<Watchlist> watchlists,
             List<Auction> historyAuctions,
             Map<Long, Product> products,
             Map<Long, Category> categories,
@@ -110,6 +132,23 @@ final class RecommendationScorer {
             }
         }
 
+        if (watchlists != null) {
+            for (Watchlist w : watchlists) {
+                Instant watchTime = w.getCreatedAt() != null ? w.getCreatedAt() : now;
+                double weight = WATCHLIST_WEIGHT * decayFactor(watchTime, now);
+                Auction auc = historyMap.get(w.getAuctionId());
+                Product prod = auc != null ? products.get(auc.getProductId()) : null;
+                if (prod != null) {
+                    addCategoryWeight(prod.getCategoryId(), weight, categories, rawCatWeights, rawParentWeights);
+                    tokens.addAll(extractTokens(prod.getTitle()));
+                    tokens.addAll(extractTokens(prod.getCustomCategoryName()));
+                }
+                if (auc != null && auc.getCurrentPrice() != null) {
+                    prices.add(auc.getCurrentPrice().doubleValue());
+                }
+            }
+        }
+
         return new UserInterestProfile(
                 normalizeMap(rawCatWeights),
                 normalizeMap(rawParentWeights),
@@ -124,6 +163,18 @@ final class RecommendationScorer {
             UserInterestProfile profile,
             Map<Long, Product> products,
             Map<Long, Category> categories,
+            Instant now
+    ) {
+        return scoreCandidate(candidate, profile, products, categories, Map.of(), Map.of(), now);
+    }
+
+    static ScoredCandidate scoreCandidate(
+            Auction candidate,
+            UserInterestProfile profile,
+            Map<Long, Product> products,
+            Map<Long, Category> categories,
+            Map<Long, Shop> shopsByOwner,
+            Map<Long, User> sellersById,
             Instant now
     ) {
         Product product = products.get(candidate.getProductId());
@@ -160,6 +211,9 @@ final class RecommendationScorer {
         }
 
         double rawScore = catScore + parentScore + keywordScore + priceScore;
+        double reputationBonus = rawScore > 0.0
+                ? computeReputationBonus(candidate.getSellerId(), shopsByOwner, sellersById)
+                : 0.0;
         double recentPenalty = 0.0;
         Instant viewedAt = profile.recentViewedAt().get(candidate.getId());
         if (viewedAt != null) {
@@ -168,7 +222,7 @@ final class RecommendationScorer {
                 recentPenalty = 1.5 * Math.exp(-hoursSince / 12.0);
             }
         }
-        double finalScore = Math.max(0.0, rawScore - recentPenalty);
+        double finalScore = Math.max(0.0, rawScore + reputationBonus - recentPenalty);
 
         String reasonCode;
         String reasonLabel;
@@ -264,5 +318,37 @@ final class RecommendationScorer {
         Collections.sort(sorted);
         int mid = sorted.size() / 2;
         return sorted.size() % 2 == 1 ? sorted.get(mid) : (sorted.get(mid - 1) + sorted.get(mid)) / 2.0;
+    }
+
+    private static double computeReputationBonus(
+            Long sellerId,
+            Map<Long, Shop> shopsByOwner,
+            Map<Long, User> sellersById
+    ) {
+        if (sellerId == null || shopsByOwner == null || shopsByOwner.isEmpty()) {
+            return 0.0;
+        }
+        Shop shop = shopsByOwner.get(sellerId);
+        if (shop == null) {
+            return 0.0;
+        }
+        User seller = sellersById != null ? sellersById.get(sellerId) : null;
+        int warnings = seller != null ? seller.getWarningCount() : 0;
+        SellerTier tier = ReputationCalculator.resolveSellerTier(
+                shop.getCompletedOrdersCount(),
+                shop.getRatingCount(),
+                shop.getWeightedScore(),
+                warnings
+        );
+        double bonus = switch (tier) {
+            case TOP_RATED -> TOP_RATED_BONUS;
+            case TRUSTED -> TRUSTED_BONUS;
+            case NEW -> 0.0;
+        };
+        BigDecimal weighted = shop.getWeightedScore();
+        if (weighted != null && weighted.doubleValue() > 4.0) {
+            bonus += Math.min(REPUTATION_SCORE_BONUS_CAP, (weighted.doubleValue() - 4.0) * 0.1);
+        }
+        return bonus;
     }
 }
