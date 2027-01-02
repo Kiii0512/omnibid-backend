@@ -53,6 +53,8 @@ public interface AuctionRepository extends JpaRepository<Auction, Long>, JpaSpec
 
     long countByStatus(AuctionStatus status);
 
+    long countBySellerIdAndStatusIn(Long sellerId, Collection<AuctionStatus> statuses);
+
     boolean existsByProductId(Long productId);
 
     boolean existsByProductIdAndStatusIn(Long productId, Collection<AuctionStatus> statuses);
@@ -206,4 +208,41 @@ public interface AuctionRepository extends JpaRepository<Auction, Long>, JpaSpec
         WHERE a.id = :id AND a.savedSearchNotifiedAt IS NULL
     """)
     int markSavedSearchNotifiedIfNull(@Param("id") Long id, @Param("notifiedAt") Instant notifiedAt);
+
+    List<Auction> findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(Instant from, Instant to);
+
+    @Query("SELECT a FROM Auction a ORDER BY a.createdAt DESC, a.id DESC")
+    List<Auction> findRecentForAnomalyScan(Pageable pageable);
+
+    @Query("""
+        SELECT a.productId, COUNT(a)
+        FROM Auction a
+        WHERE a.productId IN :productIds
+          AND a.status = com.omnibid.enums.AuctionStatus.CANCELLED
+        GROUP BY a.productId
+    """)
+    List<Object[]> countCancelledByProductIds(@Param("productIds") Collection<Long> productIds);
+
+    @Query("""
+        SELECT a.sellerId, COUNT(a)
+        FROM Auction a
+        WHERE a.sellerId IN :sellerIds
+          AND a.status = com.omnibid.enums.AuctionStatus.CANCELLED
+          AND a.createdAt >= :since
+        GROUP BY a.sellerId
+    """)
+    List<Object[]> countRecentCancelledBySellerIds(@Param("sellerIds") Collection<Long> sellerIds,
+                                                   @Param("since") Instant since);
+
+    @Query("""
+        SELECT a FROM Auction a
+        WHERE (:from IS NULL OR a.createdAt >= :from)
+          AND (:to IS NULL OR a.createdAt < :to)
+          AND (:status IS NULL OR a.status = :status)
+        ORDER BY a.createdAt DESC, a.id DESC
+    """)
+    List<Auction> findForCsvExport(@Param("from") Instant from,
+                                   @Param("to") Instant to,
+                                   @Param("status") AuctionStatus status,
+                                   Pageable pageable);
 }

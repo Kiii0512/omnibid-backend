@@ -18,4 +18,6 @@ public interface ReviewService {
     OrderReviewsResponse getOrderReviews(CurrentUser currentUser, Long orderId);
 
     ReviewSummaryPageResponse getPublicUserReviews(Long userId, ReviewRole role, Pageable pageable);
+
+    void recomputeStatsForRole(Long revieweeId, ReviewRole role);
 }

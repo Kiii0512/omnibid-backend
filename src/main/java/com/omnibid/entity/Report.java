@@ -33,6 +33,12 @@ public class Report {
     @Column(name = "reported_order_id")
     private Long reportedOrderId;
 
+    @Column(name = "reported_shop_id")
+    private Long reportedShopId;
+
+    @Column(name = "reported_review_id")
+    private Long reportedReviewId;
+
     @Column(nullable = false, columnDefinition = "TEXT")
     private String reason;
 

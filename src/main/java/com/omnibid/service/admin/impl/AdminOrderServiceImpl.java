@@ -22,6 +22,7 @@ import com.omnibid.repository.UserRepository;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.service.NotificationService;
 import com.omnibid.service.OrderChatWebSocketPublisher;
+import com.omnibid.service.admin.AdminAuditService;
 import com.omnibid.service.admin.AdminOrderService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,6 +53,7 @@ public class AdminOrderServiceImpl implements AdminOrderService {
     private final PaymentRepository paymentRepository;
     private final NotificationService notificationService;
     private final OrderChatWebSocketPublisher orderChatWebSocketPublisher;
+    private final AdminAuditService adminAuditService;
     private final Clock clock;
 
     @Autowired
@@ -63,6 +65,7 @@ public class AdminOrderServiceImpl implements AdminOrderService {
             PaymentRepository paymentRepository,
             NotificationService notificationService,
             OrderChatWebSocketPublisher orderChatWebSocketPublisher,
+            AdminAuditService adminAuditService,
             Clock clock
     ) {
         this.orderRepository = orderRepository;
@@ -72,6 +75,7 @@ public class AdminOrderServiceImpl implements AdminOrderService {
         this.paymentRepository = paymentRepository;
         this.notificationService = notificationService;
         this.orderChatWebSocketPublisher = orderChatWebSocketPublisher;
+        this.adminAuditService = adminAuditService;
         this.clock = clock;
     }
 
@@ -85,7 +89,7 @@ public class AdminOrderServiceImpl implements AdminOrderService {
             Clock clock
     ) {
         this(orderRepository, productRepository, productImageRepository, userRepository,
-                paymentRepository, notificationService, null, clock);
+                paymentRepository, notificationService, null, null, clock);
     }
 
     @Override
@@ -170,6 +174,9 @@ public class AdminOrderServiceImpl implements AdminOrderService {
             orderChatWebSocketPublisher.publishChatClosed(order);
         }
 
+        if (adminAuditService != null) {
+            adminAuditService.record(admin.id(), "ORDER_CANCEL", "ORDER", orderId, reason);
+        }
         log.info("Admin {} action=ORDER_CANCEL target=ORDER:{} reason={}", admin.id(), orderId, reason);
         return buildAdminOrderDetail(order);
     }

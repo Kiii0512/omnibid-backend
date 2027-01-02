@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -40,6 +41,8 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
               OR (:targetType = 'PRODUCT' AND r.reportedProductId IS NOT NULL)
               OR (:targetType = 'USER' AND r.reportedUserId IS NOT NULL)
               OR (:targetType = 'ORDER' AND r.reportedOrderId IS NOT NULL)
+              OR (:targetType = 'SHOP' AND r.reportedShopId IS NOT NULL)
+              OR (:targetType = 'REVIEW' AND r.reportedReviewId IS NOT NULL)
           )
     """)
     Page<Report> findAdminReports(@Param("status") ReportStatus status,
@@ -47,4 +50,18 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
                                   Pageable pageable);
 
     long countByStatus(ReportStatus status);
+
+    @Query("""
+        SELECT r FROM Report r
+        WHERE (:from IS NULL OR r.createdAt >= :from)
+          AND (:to IS NULL OR r.createdAt < :to)
+          AND (:status IS NULL OR r.status = :status)
+          AND (:keyword IS NULL OR LOWER(r.reason) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\')
+        ORDER BY r.createdAt DESC, r.id DESC
+    """)
+    List<Report> findForCsvExport(@Param("from") Instant from,
+                                  @Param("to") Instant to,
+                                  @Param("status") ReportStatus status,
+                                  @Param("keyword") String keyword,
+                                  Pageable pageable);
 }

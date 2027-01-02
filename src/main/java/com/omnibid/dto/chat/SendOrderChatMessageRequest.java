@@ -1,8 +1,12 @@
 package com.omnibid.dto.chat;
 
-import jakarta.validation.constraints.NotBlank;
+import java.util.List;
 
 public record SendOrderChatMessageRequest(
-        @NotBlank(message = "Nội dung tin nhắn không được để trống")
-        String content
-) {}
+        String content,
+        List<Long> attachmentIds
+) {
+    public SendOrderChatMessageRequest(String content) {
+        this(content, null);
+    }
+}

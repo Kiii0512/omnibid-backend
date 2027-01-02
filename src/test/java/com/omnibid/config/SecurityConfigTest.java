@@ -55,7 +55,8 @@ class SecurityConfigTest {
         CorsConfiguration corsConfig = source.getCorsConfiguration(configRequest);
 
         assertThat(corsConfig).isNotNull();
-        assertThat(corsConfig.getExposedHeaders()).containsExactlyInAnyOrder("Retry-After", "Date");
+        assertThat(corsConfig.getExposedHeaders())
+                .containsExactlyInAnyOrder("Retry-After", "Date", "Content-Disposition", "X-Export-Truncated");
 
         CorsFilter corsFilter = new CorsFilter(source);
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/categories");
@@ -67,7 +68,9 @@ class SecurityConfigTest {
         assertThat(response.getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN)).isEqualTo("http://localhost:3000");
         assertThat(response.getHeader(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS))
                 .contains("Retry-After")
-                .contains("Date");
+                .contains("Date")
+                .contains("Content-Disposition")
+                .contains("X-Export-Truncated");
     }
 
     @Test

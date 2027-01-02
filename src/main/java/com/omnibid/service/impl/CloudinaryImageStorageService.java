@@ -32,6 +32,11 @@ public class CloudinaryImageStorageService implements ImageStorageService {
 
     @Override
     public StoredImage upload(byte[] bytes, String folder) {
+        return upload(bytes, folder, null);
+    }
+
+    @Override
+    public StoredImage upload(byte[] bytes, String folder, String publicId) {
         if (cloudinary == null) {
             log.error("Cloudinary chưa được cấu hình, từ chối tải ảnh lên thư mục {}", folder);
             throw new BusinessException(ErrorCode.IMAGE_UPLOAD_FAILED, "Dịch vụ lưu trữ ảnh chưa được cấu hình");
@@ -41,20 +46,28 @@ public class CloudinaryImageStorageService implements ImageStorageService {
         }
 
         try {
-            Map<?, ?> options = StringUtils.hasText(folder)
-                    ? ObjectUtils.asMap("folder", folder, "resource_type", "image", "timeout", readTimeoutMs)
-                    : ObjectUtils.asMap("resource_type", "image", "timeout", readTimeoutMs);
+            java.util.Map<String, Object> options = new java.util.HashMap<>();
+            options.put("resource_type", "image");
+            options.put("timeout", readTimeoutMs);
+            if (StringUtils.hasText(folder)) {
+                options.put("folder", folder);
+            }
+            if (StringUtils.hasText(publicId)) {
+                options.put("public_id", publicId);
+            }
 
             Map<?, ?> result = cloudinary.uploader().upload(bytes, options);
             String url = result != null ? (String) result.get("secure_url") : null;
-            String publicId = result != null ? (String) result.get("public_id") : null;
+            String returnedPublicId = result != null ? (String) result.get("public_id") : null;
+            Integer width = result != null && result.get("width") instanceof Number n ? n.intValue() : null;
+            Integer height = result != null && result.get("height") instanceof Number n ? n.intValue() : null;
 
-            if (!StringUtils.hasText(url) || !StringUtils.hasText(publicId)) {
+            if (!StringUtils.hasText(url) || !StringUtils.hasText(returnedPublicId)) {
                 log.error("Cloudinary trả về thiếu secure_url hoặc public_id: {}", result);
                 throw new BusinessException(ErrorCode.IMAGE_UPLOAD_FAILED, "Không thể tải ảnh lên dịch vụ lưu trữ");
             }
 
-            return new StoredImage(url, publicId);
+            return new StoredImage(url, returnedPublicId, width, height);
         } catch (BusinessException ex) {
             throw ex;
         } catch (Exception ex) {

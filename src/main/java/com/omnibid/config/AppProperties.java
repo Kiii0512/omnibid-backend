@@ -27,6 +27,7 @@ public class AppProperties {
     private Reputation reputation = new Reputation();
     private SavedSearch savedSearch = new SavedSearch();
     private Chat chat = new Chat();
+    private Admin admin = new Admin();
     private String frontendUrl = "http://localhost:3000";
 
     @Getter
@@ -183,5 +184,32 @@ public class AppProperties {
         private int defaultPageSize = 50;
         private int maxPageSize = 100;
         private int maxConversations = 50;
+        private Image image = new Image();
+
+        @Getter
+        @Setter
+        public static class Image {
+            private long maxSizeBytes = 10_485_760L;
+            private int maxPerMessage = 5;
+        }
+    }
+
+    @Getter
+    @Setter
+    public static class Admin {
+        private Dashboard dashboard = new Dashboard();
+        private Export export = new Export();
+
+        @Getter
+        @Setter
+        public static class Dashboard {
+            private int maxRangeDays = 180;
+        }
+
+        @Getter
+        @Setter
+        public static class Export {
+            private int maxRows = 5000;
+        }
     }
 }

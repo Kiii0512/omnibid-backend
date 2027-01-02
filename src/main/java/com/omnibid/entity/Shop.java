@@ -59,6 +59,12 @@ public class Shop {
     @Builder.Default
     private boolean isActive = true;
 
+    @Column(name = "deactivated_reason", length = 500)
+    private String deactivatedReason;
+
+    @Column(name = "deactivated_at")
+    private Instant deactivatedAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

@@ -15,6 +15,7 @@ public record ChatConversationItemResponse(
         String productThumbnailUrl,
         Long counterpartyId,
         String counterpartyName,
+        String counterpartyAvatarUrl,
         String counterpartyRole,
         Long lastMessageId,
         String lastMessageContent,

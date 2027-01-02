@@ -17,7 +17,9 @@ public record OrderChatResponse(
         Long nextBeforeId,
         Long buyerId,
         String buyerName,
+        String buyerAvatarUrl,
         Long sellerId,
         String sellerName,
+        String sellerAvatarUrl,
         List<OrderChatMessageResponse> messages
 ) {}

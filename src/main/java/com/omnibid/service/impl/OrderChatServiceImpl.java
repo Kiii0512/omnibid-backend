@@ -4,6 +4,7 @@ import com.omnibid.common.BusinessException;
 import com.omnibid.common.ErrorCode;
 import com.omnibid.common.NotificationTemplates;
 import com.omnibid.config.AppProperties;
+import com.omnibid.dto.chat.ChatAttachmentResponse;
 import com.omnibid.dto.chat.MarkOrderChatReadResponse;
 import com.omnibid.dto.chat.OrderChatMessageResponse;
 import com.omnibid.dto.chat.OrderChatResponse;
@@ -12,6 +13,7 @@ import com.omnibid.dto.websocket.OrderChatEvent;
 import com.omnibid.entity.Order;
 import com.omnibid.entity.OrderChatMessage;
 import com.omnibid.entity.User;
+import com.omnibid.enums.ChatAttachmentScope;
 import com.omnibid.enums.NotificationType;
 import com.omnibid.repository.NotificationRepository;
 import com.omnibid.repository.OrderChatMessageRepository;
@@ -19,11 +21,12 @@ import com.omnibid.repository.OrderRepository;
 import com.omnibid.repository.UserRepository;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.security.OrderAccessPolicy;
+import com.omnibid.service.ChatAttachmentService;
 import com.omnibid.service.NotificationService;
 import com.omnibid.service.OrderChatPolicy;
 import com.omnibid.service.OrderChatService;
 import com.omnibid.service.OrderChatWebSocketPublisher;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,10 +38,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 public class OrderChatServiceImpl implements OrderChatService {
 
     private final OrderRepository orderRepository;
@@ -48,8 +51,49 @@ public class OrderChatServiceImpl implements OrderChatService {
     private final OrderAccessPolicy orderAccessPolicy;
     private final NotificationService notificationService;
     private final OrderChatWebSocketPublisher chatWebSocketPublisher;
+    private final ChatAttachmentService chatAttachmentService;
     private final AppProperties appProperties;
     private final Clock clock;
+
+    @Autowired
+    public OrderChatServiceImpl(
+            OrderRepository orderRepository,
+            OrderChatMessageRepository chatMessageRepository,
+            UserRepository userRepository,
+            NotificationRepository notificationRepository,
+            OrderAccessPolicy orderAccessPolicy,
+            NotificationService notificationService,
+            OrderChatWebSocketPublisher chatWebSocketPublisher,
+            ChatAttachmentService chatAttachmentService,
+            AppProperties appProperties,
+            Clock clock
+    ) {
+        this.orderRepository = orderRepository;
+        this.chatMessageRepository = chatMessageRepository;
+        this.userRepository = userRepository;
+        this.notificationRepository = notificationRepository;
+        this.orderAccessPolicy = orderAccessPolicy;
+        this.notificationService = notificationService;
+        this.chatWebSocketPublisher = chatWebSocketPublisher;
+        this.chatAttachmentService = chatAttachmentService;
+        this.appProperties = appProperties;
+        this.clock = clock;
+    }
+
+    public OrderChatServiceImpl(
+            OrderRepository orderRepository,
+            OrderChatMessageRepository chatMessageRepository,
+            UserRepository userRepository,
+            NotificationRepository notificationRepository,
+            OrderAccessPolicy orderAccessPolicy,
+            NotificationService notificationService,
+            OrderChatWebSocketPublisher chatWebSocketPublisher,
+            AppProperties appProperties,
+            Clock clock
+    ) {
+        this(orderRepository, chatMessageRepository, userRepository, notificationRepository,
+                orderAccessPolicy, notificationService, chatWebSocketPublisher, null, appProperties, clock);
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -76,12 +120,18 @@ public class OrderChatServiceImpl implements OrderChatService {
                 ? 0L
                 : chatMessageRepository.countByOrderIdAndSenderIdNotAndReadAtIsNull(orderId, currentUser.id());
 
-        Map<Long, String> partyNames = loadPartyNames(order);
-        String buyerName = partyNames.get(order.getBuyerId());
-        String sellerName = partyNames.get(order.getSellerId());
+        Map<Long, User> parties = loadParties(order);
+        User buyer = parties.get(order.getBuyerId());
+        User seller = parties.get(order.getSellerId());
+
+        List<Long> messageIds = slice.stream().map(OrderChatMessage::getId).toList();
+        Map<Long, List<ChatAttachmentResponse>> attachmentsByMsgId =
+                (chatAttachmentService != null && !messageIds.isEmpty())
+                        ? chatAttachmentService.loadByOrderMessageIds(messageIds)
+                        : Collections.emptyMap();
 
         List<OrderChatMessageResponse> messages = slice.stream()
-                .map(m -> toMessageResponse(m, order, partyNames))
+                .map(m -> toMessageResponse(m, order, parties, attachmentsByMsgId.getOrDefault(m.getId(), List.of())))
                 .toList();
 
         boolean isOpen = OrderChatPolicy.isChatOpen(order.getStatus());
@@ -95,9 +145,11 @@ public class OrderChatServiceImpl implements OrderChatService {
                 hasMore,
                 nextBeforeId,
                 order.getBuyerId(),
-                buyerName,
+                buyer != null ? safeName(buyer.getFullName()) : null,
+                buyer != null ? buyer.getAvatarUrl() : null,
                 order.getSellerId(),
-                sellerName,
+                seller != null ? safeName(seller.getFullName()) : null,
+                seller != null ? seller.getAvatarUrl() : null,
                 messages
         );
     }
@@ -116,13 +168,15 @@ public class OrderChatServiceImpl implements OrderChatService {
             throw new BusinessException(ErrorCode.ORDER_CHAT_CLOSED);
         }
 
+        List<Long> attachmentIds = request != null ? request.attachmentIds() : null;
+        boolean hasAttachments = attachmentIds != null && !attachmentIds.isEmpty();
         String trimmed = request != null && request.content() != null ? request.content().trim() : "";
         int maxLength = Math.max(1, appProperties.getChat().getMaxMessageLength());
-        if (trimmed.isEmpty()) {
+        if (trimmed.isEmpty() && !hasAttachments) {
             throw new BusinessException(
                     ErrorCode.VALIDATION_ERROR,
                     "Nội dung tin nhắn không được để trống",
-                    Map.of("fields", Map.of("content", "Nội dung tin nhắn không được để trống"))
+                    Map.of("fields", Map.of("content", "Cần nhập nội dung hoặc đính kèm ít nhất 1 ảnh"))
             );
         }
         if (trimmed.length() > maxLength) {
@@ -139,8 +193,14 @@ public class OrderChatServiceImpl implements OrderChatService {
                 .content(trimmed)
                 .build());
 
-        Map<Long, String> partyNames = loadPartyNames(order);
-        OrderChatMessageResponse response = toMessageResponse(saved, order, partyNames);
+        List<ChatAttachmentResponse> attachments = (hasAttachments && chatAttachmentService != null)
+                ? chatAttachmentService.claimAndAttach(
+                        currentUser, ChatAttachmentScope.ORDER, orderId, attachmentIds, saved.getId()
+                )
+                : List.of();
+
+        Map<Long, User> parties = loadParties(order);
+        OrderChatMessageResponse response = toMessageResponse(saved, order, parties, attachments);
 
         chatWebSocketPublisher.publish(OrderChatEvent.messageSent(orderId, order.getStatus(), response));
 
@@ -149,12 +209,16 @@ public class OrderChatServiceImpl implements OrderChatService {
                 recipientId, NotificationType.ORDER_CHAT_MESSAGE, "ORDER", orderId
         );
         if (!hasUnreadChatNoti) {
-            String senderName = partyNames.get(currentUser.id());
+            User sender = parties.get(currentUser.id());
+            String senderName = sender != null ? safeName(sender.getFullName()) : "";
+            String preview = !trimmed.isEmpty()
+                    ? trimmed
+                    : ChatAttachmentService.formatImagePreview(attachments.size());
             notificationService.notify(
                     recipientId,
                     NotificationType.ORDER_CHAT_MESSAGE,
                     NotificationTemplates.orderChatMessageTitle(orderId),
-                    NotificationTemplates.orderChatMessageContent(orderId, senderName, trimmed),
+                    NotificationTemplates.orderChatMessageContent(orderId, senderName, preview),
                     "ORDER",
                     orderId
             );
@@ -186,26 +250,34 @@ public class OrderChatServiceImpl implements OrderChatService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy đơn hàng"));
     }
 
-    private Map<Long, String> loadPartyNames(Order order) {
+    private Map<Long, User> loadParties(Order order) {
         return userRepository.findAllById(Set.of(order.getBuyerId(), order.getSellerId())).stream()
-                .collect(Collectors.toMap(User::getId, u -> u.getFullName() != null ? u.getFullName() : "", (a, b) -> a));
+                .collect(Collectors.toMap(User::getId, Function.identity(), (a, b) -> a));
     }
 
     private OrderChatMessageResponse toMessageResponse(
             OrderChatMessage message,
             Order order,
-            Map<Long, String> partyNames
+            Map<Long, User> parties,
+            List<ChatAttachmentResponse> attachments
     ) {
         String senderRole = message.getSenderId().equals(order.getBuyerId()) ? "BUYER" : "SELLER";
+        User sender = parties.get(message.getSenderId());
         return new OrderChatMessageResponse(
                 message.getId(),
                 message.getOrderId(),
                 message.getSenderId(),
-                partyNames.get(message.getSenderId()),
+                sender != null ? safeName(sender.getFullName()) : null,
+                sender != null ? sender.getAvatarUrl() : null,
                 senderRole,
                 message.getContent(),
+                attachments != null ? attachments : List.of(),
                 message.getCreatedAt(),
                 message.getReadAt()
         );
+    }
+
+    private String safeName(String name) {
+        return name != null ? name : "";
     }
 }

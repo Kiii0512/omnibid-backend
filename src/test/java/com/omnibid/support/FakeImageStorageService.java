@@ -23,6 +23,16 @@ public class FakeImageStorageService implements ImageStorageService {
     }
 
     @Override
+    public StoredImage upload(byte[] bytes, String folder, String publicId) {
+        String fullId = (publicId != null && !publicId.isBlank())
+                ? folder + "/" + publicId
+                : folder + "/fake_" + sequence.incrementAndGet();
+        String url = "https://res.cloudinary.com/demo/image/upload/" + fullId + ".png";
+        uploadedPublicIds.add(fullId);
+        return new StoredImage(url, fullId, 800, 600);
+    }
+
+    @Override
     public void delete(String publicId) {
         if (publicId != null && !publicId.isBlank()) {
             deletedPublicIds.add(publicId);

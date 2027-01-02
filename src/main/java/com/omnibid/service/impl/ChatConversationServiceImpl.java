@@ -15,9 +15,10 @@ import com.omnibid.repository.OrderRepository;
 import com.omnibid.repository.ProductImageRepository;
 import com.omnibid.repository.ProductRepository;
 import com.omnibid.repository.UserRepository;
+import com.omnibid.service.ChatAttachmentService;
 import com.omnibid.service.ChatConversationService;
 import com.omnibid.service.OrderChatPolicy;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,7 +37,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 public class ChatConversationServiceImpl implements ChatConversationService {
 
     private static final int DEFAULT_CONVERSATION_SIZE = 30;
@@ -47,7 +47,39 @@ public class ChatConversationServiceImpl implements ChatConversationService {
     private final ProductRepository productRepository;
     private final ProductImageRepository productImageRepository;
     private final UserRepository userRepository;
+    private final ChatAttachmentService chatAttachmentService;
     private final AppProperties appProperties;
+
+    @Autowired
+    public ChatConversationServiceImpl(
+            OrderRepository orderRepository,
+            OrderChatMessageRepository chatMessageRepository,
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            UserRepository userRepository,
+            ChatAttachmentService chatAttachmentService,
+            AppProperties appProperties
+    ) {
+        this.orderRepository = orderRepository;
+        this.chatMessageRepository = chatMessageRepository;
+        this.productRepository = productRepository;
+        this.productImageRepository = productImageRepository;
+        this.userRepository = userRepository;
+        this.chatAttachmentService = chatAttachmentService;
+        this.appProperties = appProperties;
+    }
+
+    public ChatConversationServiceImpl(
+            OrderRepository orderRepository,
+            OrderChatMessageRepository chatMessageRepository,
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            UserRepository userRepository,
+            AppProperties appProperties
+    ) {
+        this(orderRepository, chatMessageRepository, productRepository,
+                productImageRepository, userRepository, null, appProperties);
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -65,7 +97,6 @@ public class ChatConversationServiceImpl implements ChatConversationService {
             return new ChatConversationsResponse(0L, 0L, List.of());
         }
 
-        // Strict ownership guard in Java as defense-in-depth
         List<Order> ownedOrders = eligibleOrders.stream()
                 .filter(o -> userId.equals(o.getBuyerId()) || userId.equals(o.getSellerId()))
                 .toList();
@@ -77,7 +108,6 @@ public class ChatConversationServiceImpl implements ChatConversationService {
         Map<Long, OrderChatMessage> lastMessageByOrder = loadLatestMessages(orderIds);
         Map<Long, Long> unreadByOrder = loadUnreadCounts(orderIds, userId);
 
-        // Enforce visibility rule: open orders always visible; closed orders ONLY if >= 1 message
         List<ConversationCandidate> visible = new ArrayList<>(ownedOrders.size());
         long totalUnreadMessages = 0L;
         long totalUnreadConversations = 0L;
@@ -118,10 +148,14 @@ public class ChatConversationServiceImpl implements ChatConversationService {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         Set<Long> counterpartyIds = new HashSet<>();
+        List<Long> blankLastMsgIds = new ArrayList<>();
         for (ConversationCandidate c : filtered) {
             Long cpId = resolveCounterpartyId(c.order(), userId);
             if (cpId != null) {
                 counterpartyIds.add(cpId);
+            }
+            if (c.lastMessage() != null && (c.lastMessage().getContent() == null || c.lastMessage().getContent().isBlank())) {
+                blankLastMsgIds.add(c.lastMessage().getId());
             }
         }
 
@@ -130,17 +164,16 @@ public class ChatConversationServiceImpl implements ChatConversationService {
                 : productRepository.findAllById(productIds).stream()
                         .collect(Collectors.toMap(Product::getId, Function.identity(), (a, b) -> a));
         Map<Long, String> thumbnails = loadThumbnails(productIds);
-        Map<Long, String> userNames = counterpartyIds.isEmpty()
+        Map<Long, User> users = counterpartyIds.isEmpty()
                 ? Collections.emptyMap()
                 : userRepository.findAllById(counterpartyIds).stream()
-                        .collect(Collectors.toMap(
-                                User::getId,
-                                u -> u.getFullName() != null ? u.getFullName() : "",
-                                (a, b) -> a
-                        ));
+                        .collect(Collectors.toMap(User::getId, Function.identity(), (a, b) -> a));
+        Map<Long, Long> blankAttachmentCounts = (chatAttachmentService != null && !blankLastMsgIds.isEmpty())
+                ? chatAttachmentService.countByOrderMessageIds(blankLastMsgIds)
+                : Collections.emptyMap();
 
         List<ChatConversationItemResponse> items = filtered.stream()
-                .map(c -> toItemResponse(c, userId, products, thumbnails, userNames))
+                .map(c -> toItemResponse(c, userId, products, thumbnails, users, blankAttachmentCounts))
                 .toList();
 
         return new ChatConversationsResponse(totalUnreadMessages, totalUnreadConversations, items);
@@ -231,7 +264,8 @@ public class ChatConversationServiceImpl implements ChatConversationService {
             Long callerId,
             Map<Long, Product> products,
             Map<Long, String> thumbnails,
-            Map<Long, String> userNames
+            Map<Long, User> users,
+            Map<Long, Long> blankAttachmentCounts
     ) {
         Order order = c.order();
         OrderChatMessage lastMsg = c.lastMessage();
@@ -239,6 +273,17 @@ public class ChatConversationServiceImpl implements ChatConversationService {
         boolean callerIsBuyer = callerId.equals(order.getBuyerId());
         Long counterpartyId = callerIsBuyer ? order.getSellerId() : order.getBuyerId();
         String counterpartyRole = callerIsBuyer ? "SELLER" : "BUYER";
+        User counterparty = users.get(counterpartyId);
+
+        String lastPreview = null;
+        if (lastMsg != null) {
+            if (lastMsg.getContent() != null && !lastMsg.getContent().isBlank()) {
+                lastPreview = truncatePreview(lastMsg.getContent());
+            } else {
+                long attCount = blankAttachmentCounts.getOrDefault(lastMsg.getId(), 0L);
+                lastPreview = attCount > 0 ? ChatAttachmentService.formatImagePreview(attCount) : "";
+            }
+        }
 
         return new ChatConversationItemResponse(
                 order.getId(),
@@ -248,10 +293,11 @@ public class ChatConversationServiceImpl implements ChatConversationService {
                 product != null ? product.getTitle() : null,
                 thumbnails.get(order.getProductId()),
                 counterpartyId,
-                userNames.get(counterpartyId),
+                counterparty != null ? (counterparty.getFullName() != null ? counterparty.getFullName() : "") : null,
+                counterparty != null ? counterparty.getAvatarUrl() : null,
                 counterpartyRole,
                 lastMsg != null ? lastMsg.getId() : null,
-                lastMsg != null ? truncatePreview(lastMsg.getContent()) : null,
+                lastPreview,
                 lastMsg != null ? lastMsg.getSenderId() : null,
                 lastMsg != null ? lastMsg.getCreatedAt() : null,
                 c.unreadCount(),

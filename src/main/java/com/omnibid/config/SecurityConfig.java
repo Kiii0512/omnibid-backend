@@ -48,7 +48,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    public AuthenticationManager authenticationManager(AuthenticationConfiguration authenticationConfiguration) throws Exception {
+    public AuthenticationManager authenticationManager(AuthenticationConfiguration authenticationConfiguration)
+            throws Exception {
         return authenticationConfiguration.getAuthenticationManager();
     }
 
@@ -68,12 +69,14 @@ public class SecurityConfig {
                 .filter(s -> !s.isEmpty())
                 .toList();
         if (origins.isEmpty() || origins.stream().anyMatch(o -> "*".equals(o) || o.contains("*"))) {
-            throw new IllegalStateException("app.cors.allowed-origins must specify explicit origins (no wildcard) when credentials are enabled");
+            throw new IllegalStateException(
+                    "app.cors.allowed-origins must specify explicit origins (no wildcard) when credentials are enabled");
         }
         configuration.setAllowedOrigins(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Requested-With"));
-        configuration.setExposedHeaders(List.of("Retry-After", "Date"));
+        configuration
+                .setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Requested-With"));
+        configuration.setExposedHeaders(List.of("Retry-After", "Date", "Content-Disposition", "X-Export-Truncated"));
         configuration.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
@@ -89,22 +92,21 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(authenticationEntryPoint)
-                        .accessDeniedHandler(accessDeniedHandler)
-                )
+                        .accessDeniedHandler(accessDeniedHandler))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/actuator/**").hasRole("ADMIN")
-                        .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
+                        .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**")
+                        .permitAll()
                         .requestMatchers("/api/v1/auctions/mine", "/api/v1/auctions/mine/**").authenticated()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/auth/logout-all",
                                 "/api/v1/auth/verify-email",
-                                "/api/v1/auth/verify-email/resend"
-                        ).authenticated()
+                                "/api/v1/auth/verify-email/resend")
+                        .authenticated()
                         .requestMatchers(publicEndpointMatcher).permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
-                        .anyRequest().authenticated()
-                )
+                        .anyRequest().authenticated())
                 .authenticationProvider(authenticationProvider())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 

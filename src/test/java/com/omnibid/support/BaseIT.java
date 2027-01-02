@@ -70,6 +70,10 @@ public abstract class BaseIT {
         forgotPasswordIpLimiter.clear();
 
         jdbcTemplate.execute("SET FOREIGN_KEY_CHECKS = 0");
+        jdbcTemplate.execute("TRUNCATE TABLE chat_attachments");
+        jdbcTemplate.execute("TRUNCATE TABLE support_chat_messages");
+        jdbcTemplate.execute("TRUNCATE TABLE support_conversations");
+        jdbcTemplate.execute("TRUNCATE TABLE admin_audit_logs");
         jdbcTemplate.execute("TRUNCATE TABLE order_chat_messages");
         jdbcTemplate.execute("TRUNCATE TABLE user_email_preferences");
         jdbcTemplate.execute("TRUNCATE TABLE saved_searches");

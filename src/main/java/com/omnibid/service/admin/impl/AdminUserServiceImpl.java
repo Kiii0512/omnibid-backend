@@ -28,6 +28,7 @@ import com.omnibid.security.RefreshTokenService;
 import com.omnibid.service.NotificationService;
 import com.omnibid.service.OrderChatWebSocketPublisher;
 import com.omnibid.service.WebSocketPublisher;
+import com.omnibid.service.admin.AdminAuditService;
 import com.omnibid.service.admin.AdminUserService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,6 +60,7 @@ public class AdminUserServiceImpl implements AdminUserService {
     private final OrderChatWebSocketPublisher orderChatWebSocketPublisher;
     private final RefreshTokenService refreshTokenService;
     private final UserStrikeRepository userStrikeRepository;
+    private final AdminAuditService adminAuditService;
     private final AppProperties appProperties;
     private final Clock clock;
 
@@ -73,6 +75,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             OrderChatWebSocketPublisher orderChatWebSocketPublisher,
             RefreshTokenService refreshTokenService,
             UserStrikeRepository userStrikeRepository,
+            AdminAuditService adminAuditService,
             AppProperties appProperties,
             Clock clock
     ) {
@@ -85,6 +88,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         this.orderChatWebSocketPublisher = orderChatWebSocketPublisher;
         this.refreshTokenService = refreshTokenService;
         this.userStrikeRepository = userStrikeRepository;
+        this.adminAuditService = adminAuditService;
         this.appProperties = appProperties;
         this.clock = clock;
     }
@@ -102,7 +106,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             Clock clock
     ) {
         this(userRepository, auctionRepository, orderRepository, productRepository, notificationService,
-                webSocketPublisher, null, refreshTokenService, userStrikeRepository, appProperties, clock);
+                webSocketPublisher, null, refreshTokenService, userStrikeRepository, null, appProperties, clock);
     }
 
     public AdminUserServiceImpl(
@@ -116,7 +120,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             Clock clock
     ) {
         this(userRepository, auctionRepository, orderRepository, productRepository, notificationService,
-                webSocketPublisher, null, refreshTokenService, null, new AppProperties(), clock);
+                webSocketPublisher, null, refreshTokenService, null, null, new AppProperties(), clock);
     }
 
     @Override
@@ -235,6 +239,9 @@ public class AdminUserServiceImpl implements AdminUserService {
             }
         }
 
+        if (adminAuditService != null) {
+            adminAuditService.record(admin.id(), "USER_BAN", "USER", userId, normalizedReason);
+        }
         log.info("Admin {} action=USER_BAN target=USER:{} reason={} cancelledAuctions={} cancelledOrders={}",
                 admin.id(), userId, normalizedReason, cancelledAuctions.size(), cancelledOrders.size());
 
@@ -268,6 +275,9 @@ public class AdminUserServiceImpl implements AdminUserService {
                 userStrikeRepository.revokeAllActiveByUserId(userId, admin.id(), revokeReason, now);
             }
             userRepository.updateWarningCount(userId, 0);
+        }
+        if (adminAuditService != null) {
+            adminAuditService.record(admin.id(), "USER_UNBAN", "USER", userId, reason);
         }
         log.info("Admin {} action=USER_UNBAN target=USER:{} reason={} resetWarnings={}",
                 admin.id(), userId, reason, resetWarnings);

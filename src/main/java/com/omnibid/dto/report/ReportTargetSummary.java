@@ -1,9 +1,11 @@
 package com.omnibid.dto.report;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.omnibid.enums.AuctionStatus;
 import com.omnibid.enums.OrderStatus;
 import com.omnibid.enums.ProductStatus;
+import com.omnibid.enums.ReviewRole;
 import com.omnibid.enums.UserRole;
 import com.omnibid.enums.UserStatus;
 
@@ -11,8 +13,14 @@ import com.omnibid.enums.UserStatus;
 public record ReportTargetSummary(
         ProductTarget product,
         UserTarget user,
-        OrderTarget order
+        OrderTarget order,
+        ShopTarget shop,
+        ReviewTarget review
 ) {
+    public ReportTargetSummary(ProductTarget product, UserTarget user, OrderTarget order) {
+        this(product, user, order, null, null);
+    }
+
     public record ActiveAuctionRef(
             Long id,
             AuctionStatus status,
@@ -41,5 +49,27 @@ public record ReportTargetSummary(
             Long buyerId,
             Long sellerId,
             Long auctionId
+    ) {}
+
+    public record ShopTarget(
+            Long id,
+            String shopName,
+            String slug,
+            Long ownerId,
+            @JsonProperty("isActive")
+            boolean isActive
+    ) {}
+
+    public record ReviewTarget(
+            Long id,
+            Long orderId,
+            Long reviewerId,
+            String reviewerName,
+            Long revieweeId,
+            ReviewRole reviewRole,
+            int rating,
+            String comment,
+            @JsonProperty("isHidden")
+            boolean isHidden
     ) {}
 }

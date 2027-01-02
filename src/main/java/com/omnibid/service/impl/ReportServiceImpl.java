@@ -10,16 +10,11 @@ import com.omnibid.dto.report.AdminReportItemResponse;
 import com.omnibid.dto.report.ReportRequest;
 import com.omnibid.dto.report.ReportResolveRequest;
 import com.omnibid.dto.report.ReportResponse;
-import com.omnibid.dto.report.ReportTargetSummary;
 import com.omnibid.dto.user.UserRef;
-import com.omnibid.entity.Auction;
-import com.omnibid.entity.Order;
-import com.omnibid.entity.Product;
 import com.omnibid.entity.Report;
-import com.omnibid.entity.User;
-import com.omnibid.enums.AuctionStatus;
 import com.omnibid.enums.NotificationType;
 import com.omnibid.enums.ReportDecision;
+import com.omnibid.enums.ReportResolveAction;
 import com.omnibid.enums.ReportStatus;
 import com.omnibid.enums.ReportTargetType;
 import com.omnibid.repository.AuctionRepository;
@@ -30,8 +25,12 @@ import com.omnibid.repository.UserRepository;
 import com.omnibid.security.CurrentUser;
 import com.omnibid.service.NotificationService;
 import com.omnibid.service.ReportService;
-import lombok.RequiredArgsConstructor;
+import com.omnibid.service.admin.AdminAuditService;
+import com.omnibid.service.admin.AdminProductService;
+import com.omnibid.service.admin.AdminReviewService;
+import com.omnibid.service.admin.AdminShopService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -41,29 +40,70 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ReportServiceImpl implements ReportService {
 
     private static final Set<String> ALLOWED_SORT_PROPERTIES = Set.of("createdAt", "id", "status", "resolvedAt");
 
     private final ReportRepository reportRepository;
-    private final OrderRepository orderRepository;
-    private final ProductRepository productRepository;
+    private final ReportTargetResolver targetResolver;
     private final UserRepository userRepository;
-    private final AuctionRepository auctionRepository;
     private final NotificationService notificationService;
+    private final AdminAuditService adminAuditService;
+    private final AdminReviewService adminReviewService;
+    private final AdminShopService adminShopService;
+    private final AdminProductService adminProductService;
     private final Clock clock;
+
+    @Autowired
+    public ReportServiceImpl(
+            ReportRepository reportRepository,
+            ReportTargetResolver targetResolver,
+            UserRepository userRepository,
+            NotificationService notificationService,
+            AdminAuditService adminAuditService,
+            AdminReviewService adminReviewService,
+            AdminShopService adminShopService,
+            AdminProductService adminProductService,
+            Clock clock
+    ) {
+        this.reportRepository = reportRepository;
+        this.targetResolver = targetResolver;
+        this.userRepository = userRepository;
+        this.notificationService = notificationService;
+        this.adminAuditService = adminAuditService;
+        this.adminReviewService = adminReviewService;
+        this.adminShopService = adminShopService;
+        this.adminProductService = adminProductService;
+        this.clock = clock;
+    }
+
+    public ReportServiceImpl(
+            ReportRepository reportRepository,
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            UserRepository userRepository,
+            AuctionRepository auctionRepository,
+            NotificationService notificationService,
+            Clock clock
+    ) {
+        this(
+                reportRepository,
+                new ReportTargetResolver(orderRepository, productRepository, userRepository, auctionRepository, null, null),
+                userRepository,
+                notificationService,
+                null,
+                null,
+                null,
+                null,
+                clock
+        );
+    }
 
     @Override
     @Transactional
@@ -75,55 +115,32 @@ public class ReportServiceImpl implements ReportService {
         if (trimmedReason.length() > 1000) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Lý do báo cáo tối đa 1000 ký tự");
         }
-        if (request.reportedProductId() == null && request.reportedUserId() == null && request.reportedOrderId() == null) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Phải chọn ít nhất một đối tượng báo cáo (sản phẩm, người dùng hoặc đơn hàng)");
-        }
 
-        if (request.reportedProductId() != null) {
-            Product product = productRepository.findById(request.reportedProductId())
-                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy sản phẩm #" + request.reportedProductId()));
-            if (product.getSellerId().equals(currentUser.id())) {
-                throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không thể tự báo cáo sản phẩm của chính mình");
-            }
-        }
-        if (request.reportedUserId() != null) {
-            if (request.reportedUserId().equals(currentUser.id())) {
-                throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Không thể tự báo cáo chính mình");
-            }
-            if (!userRepository.existsById(request.reportedUserId())) {
-                throw new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy người dùng #" + request.reportedUserId());
-            }
-        }
-        if (request.reportedOrderId() != null) {
-            Order order = orderRepository.findById(request.reportedOrderId())
-                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy đơn hàng #" + request.reportedOrderId()));
-            if (!order.getBuyerId().equals(currentUser.id()) && !order.getSellerId().equals(currentUser.id())) {
-                throw new BusinessException(ErrorCode.FORBIDDEN, "Bạn không phải là bên tham gia đơn hàng này");
-            }
-        }
+        targetResolver.validateCreateTargets(currentUser, request);
 
         Report report = Report.builder()
                 .reporterId(currentUser.id())
                 .reportedProductId(request.reportedProductId())
                 .reportedUserId(request.reportedUserId())
                 .reportedOrderId(request.reportedOrderId())
+                .reportedShopId(request.reportedShopId())
+                .reportedReviewId(request.reportedReviewId())
                 .reason(trimmedReason)
                 .status(ReportStatus.PENDING)
                 .build();
 
         report = reportRepository.save(report);
-
-        return new ReportResponse(
-                report.getId(),
-                report.getStatus(),
-                report.getCreatedAt()
-        );
+        return new ReportResponse(report.getId(), report.getStatus(), report.getCreatedAt());
     }
 
     @Override
     @Transactional(readOnly = true)
     public PageResponse<AdminReportItemResponse> getAdminReports(
-            CurrentUser admin, ReportStatus status, ReportTargetType targetType, Pageable pageable) {
+            CurrentUser admin,
+            ReportStatus status,
+            ReportTargetType targetType,
+            Pageable pageable
+    ) {
         requireAdmin(admin);
         SortWhitelist.validate(pageable, ALLOWED_SORT_PROPERTIES);
         Pageable effective = normalizePageable(pageable);
@@ -135,92 +152,15 @@ public class ReportServiceImpl implements ReportService {
             return PageResponse.from(page, r -> null);
         }
 
-        Set<Long> userIds = new HashSet<>();
-        Set<Long> productIds = new HashSet<>();
-        Set<Long> orderIds = new HashSet<>();
-        for (Report r : reports) {
-            if (r.getReporterId() != null) userIds.add(r.getReporterId());
-            if (r.getReportedUserId() != null) userIds.add(r.getReportedUserId());
-            if (r.getReportedProductId() != null) productIds.add(r.getReportedProductId());
-            if (r.getReportedOrderId() != null) orderIds.add(r.getReportedOrderId());
-        }
-
-        Map<Long, User> users = userIds.isEmpty()
-                ? Map.of()
-                : userRepository.findAllById(userIds).stream()
-                        .collect(Collectors.toMap(User::getId, Function.identity(), (a, b) -> a));
-        Map<Long, Product> products = productIds.isEmpty()
-                ? Map.of()
-                : productRepository.findAllById(productIds).stream()
-                        .collect(Collectors.toMap(Product::getId, Function.identity(), (a, b) -> a));
-        Map<Long, Auction> activeAuctionByProduct = new HashMap<>();
-        if (!productIds.isEmpty()) {
-            for (Auction auc : auctionRepository.findByProductIdInAndStatusIn(
-                    productIds, List.of(AuctionStatus.SCHEDULED, AuctionStatus.ACTIVE))) {
-                activeAuctionByProduct.putIfAbsent(auc.getProductId(), auc);
-            }
-        }
-        Map<Long, Order> orders = orderIds.isEmpty()
-                ? Map.of()
-                : orderRepository.findAllById(orderIds).stream()
-                        .collect(Collectors.toMap(Order::getId, Function.identity(), (a, b) -> a));
-
-        return PageResponse.from(page, r -> {
-            User reporter = users.get(r.getReporterId());
-            UserRef reporterRef = reporter != null ? new UserRef(reporter.getId(), reporter.getFullName()) : null;
-
-            ReportTargetSummary.ProductTarget productTarget = null;
-            if (r.getReportedProductId() != null) {
-                Product product = products.get(r.getReportedProductId());
-                if (product != null) {
-                    Auction activeAuction = activeAuctionByProduct.get(product.getId());
-                    productTarget = new ReportTargetSummary.ProductTarget(
-                            product.getId(),
-                            product.getTitle(),
-                            product.getStatus(),
-                            product.getSellerId(),
-                            activeAuction != null ? toActiveAuctionRef(activeAuction) : null
-                    );
-                }
-            }
-
-            ReportTargetSummary.UserTarget userTarget = null;
-            if (r.getReportedUserId() != null) {
-                User reportedUser = users.get(r.getReportedUserId());
-                if (reportedUser != null) {
-                    userTarget = new ReportTargetSummary.UserTarget(
-                            reportedUser.getId(),
-                            reportedUser.getFullName(),
-                            reportedUser.getEmail(),
-                            reportedUser.getRole(),
-                            reportedUser.getStatus()
-                    );
-                }
-            }
-
-            ReportTargetSummary.OrderTarget orderTarget = null;
-            if (r.getReportedOrderId() != null) {
-                Order reportedOrder = orders.get(r.getReportedOrderId());
-                if (reportedOrder != null) {
-                    orderTarget = new ReportTargetSummary.OrderTarget(
-                            reportedOrder.getId(),
-                            reportedOrder.getStatus(),
-                            reportedOrder.getBuyerId(),
-                            reportedOrder.getSellerId(),
-                            reportedOrder.getAuctionId()
-                    );
-                }
-            }
-
-            return new AdminReportItemResponse(
-                    r.getId(),
-                    reporterRef,
-                    new ReportTargetSummary(productTarget, userTarget, orderTarget),
-                    r.getReason(),
-                    r.getStatus(),
-                    r.getCreatedAt()
-            );
-        });
+        ReportTargetResolver.BatchTargetData batch = targetResolver.resolveBatch(reports);
+        return PageResponse.from(page, r -> new AdminReportItemResponse(
+                r.getId(),
+                batch.reportersById().get(r.getReporterId()),
+                batch.targetsByReportId().get(r.getId()),
+                r.getReason(),
+                r.getStatus(),
+                r.getCreatedAt()
+        ));
     }
 
     @Override
@@ -244,6 +184,15 @@ public class ReportServiceImpl implements ReportService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Ghi chú xử lý không được để trống");
         }
         String note = request.note().trim();
+        ReportResolveAction effectiveAction = request.action() != null ? request.action() : ReportResolveAction.NONE;
+
+        if (request.decision() == ReportDecision.REJECTED && effectiveAction != ReportResolveAction.NONE) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_ERROR,
+                    "Không thể áp dụng hành động xử lý khi bác bỏ báo cáo",
+                    Map.of("fields", Map.of("action", "Chỉ hỗ trợ action khi decision = RESOLVED"))
+            );
+        }
 
         Report report = reportRepository.findByIdForUpdate(reportId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Không tìm thấy báo cáo #" + reportId));
@@ -251,12 +200,23 @@ public class ReportServiceImpl implements ReportService {
         Instant now = Instant.now(clock);
         if (request.decision() == ReportDecision.RESOLVED) {
             report.resolve(note, admin.id(), now);
+            executeQuickAction(admin, report, effectiveAction, note);
         } else {
             report.reject(note, admin.id(), now);
         }
 
         report = reportRepository.save(report);
-        log.info("Admin {} action=REPORT_{} target=REPORT:{} note={}", admin.id(), report.getStatus(), report.getId(), note);
+        if (adminAuditService != null) {
+            adminAuditService.record(
+                    admin.id(),
+                    "REPORT_RESOLVE",
+                    "REPORT",
+                    report.getId(),
+                    "decision=" + request.decision() + ", action=" + effectiveAction + ", note=" + note
+            );
+        }
+        log.info("Admin {} action=REPORT_{} target=REPORT:{} quickAction={} note={}",
+                admin.id(), report.getStatus(), report.getId(), effectiveAction, note);
 
         notificationService.notify(
                 report.getReporterId(),
@@ -268,6 +228,65 @@ public class ReportServiceImpl implements ReportService {
         );
 
         return toAdminReportDetail(report);
+    }
+
+    private void executeQuickAction(
+            CurrentUser admin,
+            Report report,
+            ReportResolveAction action,
+            String note
+    ) {
+        if (action == ReportResolveAction.NONE) {
+            return;
+        }
+        String actionReason = note.length() > 500 ? note.substring(0, 500) : note;
+        switch (action) {
+            case HIDE_REVIEW -> {
+                if (report.getReportedReviewId() == null) {
+                    throw invalidActionForTarget("Báo cáo này không gắn với đánh giá nào để ẩn");
+                }
+                requireActionReasonLength(actionReason);
+                if (adminReviewService != null) {
+                    adminReviewService.hideReview(admin, report.getReportedReviewId(), actionReason);
+                }
+            }
+            case DEACTIVATE_SHOP -> {
+                if (report.getReportedShopId() == null) {
+                    throw invalidActionForTarget("Báo cáo này không gắn với gian hàng nào để vô hiệu hóa");
+                }
+                requireActionReasonLength(actionReason);
+                if (adminShopService != null) {
+                    adminShopService.deactivateShop(admin, report.getReportedShopId(), actionReason);
+                }
+            }
+            case HIDE_PRODUCT -> {
+                if (report.getReportedProductId() == null) {
+                    throw invalidActionForTarget("Báo cáo này không gắn với sản phẩm nào để ẩn");
+                }
+                if (adminProductService != null) {
+                    adminProductService.hideProduct(admin, report.getReportedProductId(), actionReason);
+                }
+            }
+            case NONE -> { }
+        }
+    }
+
+    private void requireActionReasonLength(String reason) {
+        if (reason == null || reason.length() < 5) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_ERROR,
+                    "Ghi chú xử lý phải có ít nhất 5 ký tự khi thực hiện hành động nhanh",
+                    Map.of("fields", Map.of("note", "Ghi chú xử lý phải có ít nhất 5 ký tự khi kèm hành động nhanh"))
+            );
+        }
+    }
+
+    private BusinessException invalidActionForTarget(String message) {
+        return new BusinessException(
+                ErrorCode.VALIDATION_ERROR,
+                message,
+                Map.of("fields", Map.of("action", message))
+        );
     }
 
     private void requireAdmin(CurrentUser user) {
@@ -285,22 +304,11 @@ public class ReportServiceImpl implements ReportService {
         return PageRequest.of(page, size, sort);
     }
 
-    private AdminReportItemResponse toAdminReportItem(Report report) {
-        return new AdminReportItemResponse(
-                report.getId(),
-                loadUserRef(report.getReporterId()),
-                buildTargetSummary(report),
-                report.getReason(),
-                report.getStatus(),
-                report.getCreatedAt()
-        );
-    }
-
     private AdminReportDetailResponse toAdminReportDetail(Report report) {
         return new AdminReportDetailResponse(
                 report.getId(),
                 loadUserRef(report.getReporterId()),
-                buildTargetSummary(report),
+                targetResolver.resolveSingle(report),
                 report.getReason(),
                 report.getStatus(),
                 report.getCreatedAt(),
@@ -317,62 +325,5 @@ public class ReportServiceImpl implements ReportService {
         return userRepository.findById(userId)
                 .map(u -> new UserRef(u.getId(), u.getFullName()))
                 .orElse(null);
-    }
-
-    private ReportTargetSummary buildTargetSummary(Report report) {
-        ReportTargetSummary.ProductTarget productTarget = null;
-        if (report.getReportedProductId() != null) {
-            Product product = productRepository.findById(report.getReportedProductId()).orElse(null);
-            if (product != null) {
-                ReportTargetSummary.ActiveAuctionRef activeAuction = auctionRepository
-                        .findFirstByProductIdAndStatusIn(product.getId(), List.of(AuctionStatus.SCHEDULED, AuctionStatus.ACTIVE))
-                        .map(this::toActiveAuctionRef)
-                        .orElse(null);
-
-                productTarget = new ReportTargetSummary.ProductTarget(
-                        product.getId(),
-                        product.getTitle(),
-                        product.getStatus(),
-                        product.getSellerId(),
-                        activeAuction
-                );
-            }
-        }
-
-        ReportTargetSummary.UserTarget userTarget = null;
-        if (report.getReportedUserId() != null) {
-            userTarget = userRepository.findById(report.getReportedUserId())
-                    .map(u -> new ReportTargetSummary.UserTarget(
-                            u.getId(),
-                            u.getFullName(),
-                            u.getEmail(),
-                            u.getRole(),
-                            u.getStatus()
-                    ))
-                    .orElse(null);
-        }
-
-        ReportTargetSummary.OrderTarget orderTarget = null;
-        if (report.getReportedOrderId() != null) {
-            orderTarget = orderRepository.findById(report.getReportedOrderId())
-                    .map(o -> new ReportTargetSummary.OrderTarget(
-                            o.getId(),
-                            o.getStatus(),
-                            o.getBuyerId(),
-                            o.getSellerId(),
-                            o.getAuctionId()
-                    ))
-                    .orElse(null);
-        }
-
-        return new ReportTargetSummary(productTarget, userTarget, orderTarget);
-    }
-
-    private ReportTargetSummary.ActiveAuctionRef toActiveAuctionRef(Auction auction) {
-        return new ReportTargetSummary.ActiveAuctionRef(
-                auction.getId(),
-                auction.getStatus(),
-                auction.getBidCount()
-        );
     }
 }

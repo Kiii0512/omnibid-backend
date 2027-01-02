@@ -26,8 +26,9 @@ import com.omnibid.security.CurrentUser;
 import com.omnibid.service.NotificationService;
 import com.omnibid.service.WebSocketPublisher;
 import com.omnibid.service.admin.AdminAuctionService;
-import lombok.RequiredArgsConstructor;
+import com.omnibid.service.admin.AdminAuditService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -43,7 +44,6 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AdminAuctionServiceImpl implements AdminAuctionService {
 
     private static final Set<String> AUCTION_SORT_FIELDS = Set.of("createdAt", "id", "startTime", "endTime", "currentPrice");
@@ -56,7 +56,48 @@ public class AdminAuctionServiceImpl implements AdminAuctionService {
     private final OrderRepository orderRepository;
     private final NotificationService notificationService;
     private final WebSocketPublisher webSocketPublisher;
+    private final AdminAuditService adminAuditService;
     private final Clock clock;
+
+    @Autowired
+    public AdminAuctionServiceImpl(
+            AuctionRepository auctionRepository,
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            CategoryRepository categoryRepository,
+            UserRepository userRepository,
+            OrderRepository orderRepository,
+            NotificationService notificationService,
+            WebSocketPublisher webSocketPublisher,
+            AdminAuditService adminAuditService,
+            Clock clock
+    ) {
+        this.auctionRepository = auctionRepository;
+        this.productRepository = productRepository;
+        this.productImageRepository = productImageRepository;
+        this.categoryRepository = categoryRepository;
+        this.userRepository = userRepository;
+        this.orderRepository = orderRepository;
+        this.notificationService = notificationService;
+        this.webSocketPublisher = webSocketPublisher;
+        this.adminAuditService = adminAuditService;
+        this.clock = clock;
+    }
+
+    public AdminAuctionServiceImpl(
+            AuctionRepository auctionRepository,
+            ProductRepository productRepository,
+            ProductImageRepository productImageRepository,
+            CategoryRepository categoryRepository,
+            UserRepository userRepository,
+            OrderRepository orderRepository,
+            NotificationService notificationService,
+            WebSocketPublisher webSocketPublisher,
+            Clock clock
+    ) {
+        this(auctionRepository, productRepository, productImageRepository, categoryRepository,
+                userRepository, orderRepository, notificationService, webSocketPublisher, null, clock);
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -145,6 +186,9 @@ public class AdminAuctionServiceImpl implements AdminAuctionService {
         AdminServiceSupport.notifyAuctionCancelled(notificationService, auction, reason);
         AdminServiceSupport.broadcastAuctionCancelled(userRepository, webSocketPublisher, auction, now);
 
+        if (adminAuditService != null) {
+            adminAuditService.record(admin.id(), "AUCTION_CANCEL", "AUCTION", auctionId, reason);
+        }
         log.info("Admin {} action=AUCTION_CANCEL target=AUCTION:{} reason={}", admin.id(), auctionId, reason);
         return buildAdminAuctionDetail(auction);
     }

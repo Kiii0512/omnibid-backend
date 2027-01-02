@@ -115,4 +115,21 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
                                 @Param("from") Instant from,
                                 @Param("to") Instant to,
                                 Pageable pageable);
+
+    List<Order> findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(Instant from, Instant to);
+
+    @Query("SELECT o FROM Order o WHERE o.status = com.omnibid.enums.OrderStatus.COMPLETED AND o.completedAt >= :from AND o.completedAt < :to")
+    List<Order> findCompletedInRange(@Param("from") Instant from, @Param("to") Instant to);
+
+    @Query("""
+        SELECT o FROM Order o
+        WHERE (:from IS NULL OR o.createdAt >= :from)
+          AND (:to IS NULL OR o.createdAt < :to)
+          AND (:status IS NULL OR o.status = :status)
+        ORDER BY o.createdAt DESC, o.id DESC
+    """)
+    List<Order> findForCsvExport(@Param("from") Instant from,
+                                 @Param("to") Instant to,
+                                 @Param("status") OrderStatus status,
+                                 Pageable pageable);
 }

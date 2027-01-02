@@ -261,6 +261,27 @@ public final class NotificationTemplates {
                 : who + ": " + snippet;
     }
 
+    // 13. SUPPORT_CHAT_MESSAGE
+    public static String supportChatFromAdminTitle() {
+        return "Tin nhắn mới từ Quản trị viên OmniBid";
+    }
+
+    public static String supportChatFromUserTitle(String userName) {
+        String who = (userName != null && !userName.isBlank()) ? userName : "Người dùng";
+        return "Tin nhắn hỗ trợ mới từ " + who;
+    }
+
+    public static String supportChatMessageContent(String senderName, String preview) {
+        String who = (senderName != null && !senderName.isBlank()) ? senderName : "Hệ thống hỗ trợ";
+        String snippet = (preview != null && !preview.isBlank()) ? preview.trim() : "";
+        if (snippet.length() > 120) {
+            snippet = snippet.substring(0, 120) + "...";
+        }
+        return snippet.isEmpty()
+                ? who + " vừa gửi một tin nhắn hỗ trợ mới."
+                : who + ": " + snippet;
+    }
+
     public static TemplateResult forType(NotificationType type) {
         if (type == null) {
             return new TemplateResult("Thông báo hệ thống", "Bạn có thông báo mới.");
@@ -278,6 +299,7 @@ public final class NotificationTemplates {
             case NEW_REVIEW -> new TemplateResult(newReviewTitle(5), newReviewContent(1L, 5, "Nguyễn Văn A"));
             case SAVED_SEARCH_MATCH -> new TemplateResult(savedSearchMatchTitle("Đồng hồ cổ"), savedSearchMatchContent("Seiko 6139"));
             case ORDER_CHAT_MESSAGE -> new TemplateResult(orderChatMessageTitle(1L), orderChatMessageContent(1L, "Nguyễn Văn A", "Khi nào bạn giao hàng?"));
+            case SUPPORT_CHAT_MESSAGE -> new TemplateResult(supportChatFromAdminTitle(), supportChatMessageContent("Quản trị viên OmniBid", "Chào bạn, chúng tôi có thể hỗ trợ gì?"));
         };
     }
 }

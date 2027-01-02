@@ -6,5 +6,9 @@ public interface ImageStorageService {
 
     StoredImage upload(byte[] bytes, String folder);
 
+    default StoredImage upload(byte[] bytes, String folder, String publicId) {
+        return upload(bytes, folder);
+    }
+
     void delete(String publicId);
 }

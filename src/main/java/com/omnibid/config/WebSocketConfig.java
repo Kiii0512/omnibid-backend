@@ -7,6 +7,7 @@ import com.omnibid.security.JwtClaims;
 import com.omnibid.security.JwtTokenProvider;
 import com.omnibid.security.JwtValidationException;
 import com.omnibid.security.OrderChatSubscriptionAuthorizer;
+import com.omnibid.security.SupportChatSubscriptionAuthorizer;
 import com.omnibid.security.UserDetailsServiceImpl;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,6 +50,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final AuctionRepository auctionRepository;
     private final AppProperties appProperties;
     private final OrderChatSubscriptionAuthorizer orderChatSubscriptionAuthorizer;
+    private final SupportChatSubscriptionAuthorizer supportChatSubscriptionAuthorizer;
 
     @Autowired
     public WebSocketConfig(
@@ -56,13 +58,25 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             UserDetailsServiceImpl userDetailsService,
             AuctionRepository auctionRepository,
             AppProperties appProperties,
-            OrderChatSubscriptionAuthorizer orderChatSubscriptionAuthorizer
+            OrderChatSubscriptionAuthorizer orderChatSubscriptionAuthorizer,
+            SupportChatSubscriptionAuthorizer supportChatSubscriptionAuthorizer
     ) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.userDetailsService = userDetailsService;
         this.auctionRepository = auctionRepository;
         this.appProperties = appProperties;
         this.orderChatSubscriptionAuthorizer = orderChatSubscriptionAuthorizer;
+        this.supportChatSubscriptionAuthorizer = supportChatSubscriptionAuthorizer;
+    }
+
+    public WebSocketConfig(
+            JwtTokenProvider jwtTokenProvider,
+            UserDetailsServiceImpl userDetailsService,
+            AuctionRepository auctionRepository,
+            AppProperties appProperties,
+            OrderChatSubscriptionAuthorizer orderChatSubscriptionAuthorizer
+    ) {
+        this(jwtTokenProvider, userDetailsService, auctionRepository, appProperties, orderChatSubscriptionAuthorizer, null);
     }
 
     public WebSocketConfig(
@@ -71,7 +85,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             AuctionRepository auctionRepository,
             AppProperties appProperties
     ) {
-        this(jwtTokenProvider, userDetailsService, auctionRepository, appProperties, null);
+        this(jwtTokenProvider, userDetailsService, auctionRepository, appProperties, null, null);
     }
 
     @Override
@@ -110,6 +124,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 } else if (StompCommand.SEND.equals(command)) {
                     if (orderChatSubscriptionAuthorizer != null) {
                         orderChatSubscriptionAuthorizer.authorizeSend(message, accessor);
+                    }
+                    if (supportChatSubscriptionAuthorizer != null) {
+                        supportChatSubscriptionAuthorizer.authorizeSend(message, accessor);
                     }
                     throw new MessageDeliveryException(message, "Client SEND frames are not allowed");
                 }
@@ -159,6 +176,11 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
         if (orderChatSubscriptionAuthorizer != null && orderChatSubscriptionAuthorizer.isOrderDestination(destination)) {
             orderChatSubscriptionAuthorizer.authorizeSubscribe(message, accessor);
+            return;
+        }
+
+        if (supportChatSubscriptionAuthorizer != null && supportChatSubscriptionAuthorizer.isSupportDestination(destination)) {
+            supportChatSubscriptionAuthorizer.authorizeSubscribe(message, accessor);
             return;
         }
 

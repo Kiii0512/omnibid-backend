@@ -13,6 +13,7 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -104,4 +105,44 @@ public interface UserRepository extends JpaRepository<User, Long> {
     long countByStatus(UserStatus status);
 
     long countByCreatedAtBetween(Instant from, Instant to);
+
+    @Query("SELECT u.createdAt FROM User u WHERE u.createdAt >= :from AND u.createdAt < :to")
+    List<Instant> findCreatedAtInRange(@Param("from") Instant from, @Param("to") Instant to);
+
+    @Query("""
+        SELECT u FROM User u
+        WHERE (:from IS NULL OR u.createdAt >= :from)
+          AND (:to IS NULL OR u.createdAt < :to)
+          AND (:status IS NULL OR u.status = :status)
+          AND (:keyword IS NULL
+               OR LOWER(u.email) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
+               OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\')
+        ORDER BY u.createdAt DESC, u.id DESC
+    """)
+    List<User> findForCsvExport(@Param("from") Instant from,
+                                @Param("to") Instant to,
+                                @Param("status") UserStatus status,
+                                @Param("keyword") String keyword,
+                                Pageable pageable);
+
+    List<User> findByRoleAndStatus(UserRole role, UserStatus status);
+
+    @Query("""
+        SELECT u FROM User u
+        WHERE u.id <> :excludeUserId
+          AND (
+               (:keyword IS NULL AND :numericId IS NULL)
+               OR (:numericId IS NOT NULL AND u.id = :numericId)
+               OR (:keyword IS NOT NULL AND (
+                   LOWER(u.fullName) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
+                   OR LOWER(u.email) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
+                   OR (u.phoneNumber IS NOT NULL AND LOWER(u.phoneNumber) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\')
+               ))
+          )
+        ORDER BY u.id DESC
+    """)
+    List<User> searchUsersForSupportChat(@Param("excludeUserId") Long excludeUserId,
+                                         @Param("numericId") Long numericId,
+                                         @Param("keyword") String keyword,
+                                         Pageable pageable);
 }

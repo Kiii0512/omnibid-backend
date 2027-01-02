@@ -3,6 +3,7 @@ package com.omnibid.service.impl;
 import com.omnibid.dto.notification.NotificationResponse;
 import com.omnibid.entity.Notification;
 import com.omnibid.entity.User;
+import com.omnibid.enums.NotificationType;
 import com.omnibid.enums.UserRole;
 import com.omnibid.event.NotificationRequested;
 import com.omnibid.repository.NotificationRepository;
@@ -30,7 +31,7 @@ public class NotificationPersistenceService {
             log.warn("Bỏ qua thông báo vì không tìm thấy người nhận userId={}", event.userId());
             return null;
         }
-        if (recipient.getRole() == UserRole.ADMIN) {
+        if (recipient.getRole() == UserRole.ADMIN && event.type() != NotificationType.SUPPORT_CHAT_MESSAGE) {
             log.debug("Bỏ qua thông báo cho tài khoản ADMIN userId={} type={}", event.userId(), event.type());
             return null;
         }

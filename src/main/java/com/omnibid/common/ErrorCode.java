@@ -18,6 +18,8 @@ public enum ErrorCode {
     CATEGORY_INVALID_PARENT(HttpStatus.BAD_REQUEST, "Danh mục cha không hợp lệ"),
     CATEGORY_NOT_LEAF(HttpStatus.BAD_REQUEST, "Vui lòng chọn danh mục con cụ thể hoặc danh mục Khác"),
     SELF_WATCH_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "Không thể tự theo dõi phiên đấu giá của chính mình"),
+    CHAT_ATTACHMENT_UNSUPPORTED_TYPE(HttpStatus.BAD_REQUEST, "Chỉ hỗ trợ tệp ảnh hợp lệ (JPG, PNG, WEBP, GIF)"),
+    CHAT_ATTACHMENT_INVALID_STATE(HttpStatus.BAD_REQUEST, "Tệp đính kèm không tồn tại hoặc không hợp lệ cho cuộc trò chuyện này"),
 
     // 401 Unauthorized
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "Chưa xác thực hoặc phiên đăng nhập không hợp lệ"),
@@ -54,6 +56,10 @@ public enum ErrorCode {
     AUCTION_NOT_RELISTABLE(HttpStatus.CONFLICT, "Không thể đăng lại phiên đấu giá này ở trạng thái hiện tại"),
     SAVED_SEARCH_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "Bạn đã đạt giới hạn tối đa số bộ lọc tìm kiếm đã lưu"),
     ORDER_CHAT_CLOSED(HttpStatus.CONFLICT, "Phòng trò chuyện của đơn hàng này đã đóng và chỉ cho phép xem lại lịch sử"),
+    SHOP_ALREADY_INACTIVE(HttpStatus.CONFLICT, "Gian hàng này đã bị vô hiệu hóa trước đó"),
+    SHOP_ALREADY_ACTIVE(HttpStatus.CONFLICT, "Gian hàng này đang ở trạng thái hoạt động"),
+    REVIEW_ALREADY_HIDDEN(HttpStatus.CONFLICT, "Đánh giá này đã bị ẩn trước đó"),
+    REVIEW_NOT_HIDDEN(HttpStatus.CONFLICT, "Đánh giá này hiện không bị ẩn"),
     CATEGORY_IN_USE(HttpStatus.CONFLICT, "Danh mục đang có sản phẩm, không thể xóa"),
     CATEGORY_HAS_CHILDREN(HttpStatus.CONFLICT, "Không thể xóa danh mục đang có danh mục con"),
     SYSTEM_CATEGORY_CANNOT_BE_DELETED(HttpStatus.CONFLICT, "Không thể xóa danh mục hệ thống Khác"),
@@ -67,6 +73,7 @@ public enum ErrorCode {
 
     // 413 Payload Too Large
     PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "Dung lượng yêu cầu vượt quá giới hạn cho phép (25MB)"),
+    CHAT_ATTACHMENT_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "Kích thước ảnh vượt quá giới hạn cho phép (10MB)"),
 
     // 429 Too Many Requests
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "Quá nhiều yêu cầu, vui lòng thử lại sau"),

@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 
 @Repository
@@ -56,4 +57,10 @@ public interface BidRepository extends JpaRepository<Bid, Long> {
                                                    Pageable pageable);
 
     long countByCreatedAtBetween(Instant from, Instant to);
+
+    @Query("SELECT b.createdAt FROM Bid b WHERE b.createdAt >= :from AND b.createdAt < :to")
+    List<Instant> findCreatedAtInRange(@Param("from") Instant from, @Param("to") Instant to);
+
+    @Query("SELECT b FROM Bid b WHERE b.auctionId IN :auctionIds ORDER BY b.auctionId ASC, b.createdAt ASC, b.id ASC")
+    List<Bid> findByAuctionIdInOrderByCreatedAtAscIdAsc(@Param("auctionIds") Collection<Long> auctionIds);
 }

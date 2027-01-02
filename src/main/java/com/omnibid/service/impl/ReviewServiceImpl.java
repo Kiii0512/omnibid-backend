@@ -276,7 +276,9 @@ public class ReviewServiceImpl implements ReviewService {
         return new ReviewSummaryPageResponse(ratingAvg, ratingCount, weightedScore, breakdown, mappedPage);
     }
 
-    private void recomputeStatsForRole(Long revieweeId, ReviewRole role) {
+    @Override
+    @Transactional
+    public void recomputeStatsForRole(Long revieweeId, ReviewRole role) {
         if (role == ReviewRole.BUYER_TO_SELLER) {
             shopService.recomputeSellerStats(revieweeId);
             return;

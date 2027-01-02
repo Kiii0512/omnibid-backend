@@ -26,6 +26,7 @@ import com.omnibid.security.CurrentUser;
 import com.omnibid.service.NotificationService;
 import com.omnibid.service.OrderChatWebSocketPublisher;
 import com.omnibid.service.WebSocketPublisher;
+import com.omnibid.service.admin.AdminAuditService;
 import com.omnibid.service.admin.AdminProductService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,6 +59,7 @@ public class AdminProductServiceImpl implements AdminProductService {
     private final NotificationService notificationService;
     private final WebSocketPublisher webSocketPublisher;
     private final OrderChatWebSocketPublisher orderChatWebSocketPublisher;
+    private final AdminAuditService adminAuditService;
     private final Clock clock;
 
     @Autowired
@@ -71,6 +73,7 @@ public class AdminProductServiceImpl implements AdminProductService {
             NotificationService notificationService,
             WebSocketPublisher webSocketPublisher,
             OrderChatWebSocketPublisher orderChatWebSocketPublisher,
+            AdminAuditService adminAuditService,
             Clock clock
     ) {
         this.productRepository = productRepository;
@@ -82,6 +85,7 @@ public class AdminProductServiceImpl implements AdminProductService {
         this.notificationService = notificationService;
         this.webSocketPublisher = webSocketPublisher;
         this.orderChatWebSocketPublisher = orderChatWebSocketPublisher;
+        this.adminAuditService = adminAuditService;
         this.clock = clock;
     }
 
@@ -97,7 +101,7 @@ public class AdminProductServiceImpl implements AdminProductService {
             Clock clock
     ) {
         this(productRepository, productImageRepository, categoryRepository, userRepository,
-                auctionRepository, orderRepository, notificationService, webSocketPublisher, null, clock);
+                auctionRepository, orderRepository, notificationService, webSocketPublisher, null, null, clock);
     }
 
     @Override
@@ -260,6 +264,9 @@ public class AdminProductServiceImpl implements AdminProductService {
             }
         }
 
+        if (adminAuditService != null) {
+            adminAuditService.record(admin.id(), "PRODUCT_HIDE", "PRODUCT", productId, reason);
+        }
         log.info("Admin {} action=PRODUCT_HIDE target=PRODUCT:{} reason={} cancelledAuctions={} cancelledOrders={}",
                 admin.id(), productId, reason, cancelledAuctions.size(), cancelledOrders.size());
 
